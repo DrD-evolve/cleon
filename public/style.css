@@ -734,6 +734,7 @@ svg.flowchart.pipped { height: 144px; }
 .kp-git .kp-path:hover, .kp-git .kp-path:focus-visible { color: var(--accent); text-decoration: underline; }
 .kp-git .kp-copied { margin-left: 8px; color: var(--muted); word-break: normal; }
 .kp-git .kp-copied.bad { color: var(--danger); }
+.kp-git .kp-copied code { color: var(--text); user-select: all; word-break: break-all; }
 .kp-copied:empty { display: none; }
 .kp-head .pmap-open { margin: 2px 0 0; flex-wrap: wrap; }
 .kp-sec { border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 1.5%, transparent); }

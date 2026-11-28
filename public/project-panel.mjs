@@ -99,13 +99,19 @@ export function kpRowHtml(ctx, hub, g, t, c) {
     + `${chips.length ? `<span class="kp-chips">${chips.join('')}</span>` : ''}${belt && t.why ? `<span class="kp-why">${esc(kpClip(t.why))}</span>` : ''}</button></div>`;
 }
 
-// Copy a project's Git Bash path (the button's data-copy-path) and say so in the span after it, which clears itself.
+// Copy a project's Git Bash path (the button's data-copy-path) and say so in the span after it. "Copied" clears itself;
+// a failure stays and shows the text to copy by hand, since the button's own text can't be selected.
 export async function kpCopyPath(btn) {
-  const ok = await navigator.clipboard.writeText(btn.dataset.copyPath).then(() => true, () => false), note = btn.nextElementSibling;
+  const text = btn.dataset.copyPath, ok = await navigator.clipboard.writeText(text).then(() => true, () => false), note = btn.nextElementSibling;
   clearTimeout(note._t);
-  note.textContent = ok ? 'Copied' : 'Couldn\u2019t copy; select the path instead.';
   note.classList.toggle('bad', !ok);
-  note._t = setTimeout(() => { note.textContent = ''; note.classList.remove('bad'); }, ok ? 2500 : 6000);
+  if (!ok) {
+    note.textContent = 'Couldn\u2019t copy; select this: ';
+    note.append(Object.assign(document.createElement('code'), { textContent: text }));
+    return;
+  }
+  note.textContent = 'Copied';
+  note._t = setTimeout(() => { note.textContent = ''; }, 2500);
 }
 
 // Open a project in herdr, Git Bash or VS Code. `toast` shows the answer; `opened(p, app)` runs after a success (the board

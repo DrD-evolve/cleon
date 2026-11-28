@@ -97,6 +97,15 @@ export function liveRecents(recent, tree) {
   });
 }
 
+// Pure: a path as Git Bash takes it: forward slashes, no trailing slash, a drive as /c (C:\dev\x -> /c/dev/x).
+export function bashPath(p) {
+  if (!p) return '';
+  const s = String(p).replace(/\\/g, '/').replace(/(?<=.)\/+$/, '');
+  return s.replace(/^([A-Za-z]):(?=\/|$)/, (_, d) => `/${d.toLowerCase()}`);
+}
+// Pure: a word for a Git Bash command line: bare when it is all safe characters, else single-quoted (' becomes '\'').
+export const bashArg = s => (/^[A-Za-z0-9_\/.,:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`);
+
 // Pure: a project's belt as the panel lists it: by topic A–Z, newest first within a topic, then by name and id.
 export const orbitingOrder = belt => [...(belt ?? [])].sort((a, b) => cmp(a.topic ?? '', b.topic ?? '') || (b.mtime ?? 0) - (a.mtime ?? 0)
   || cmp(a.name, b.name) || cmp(a.id, b.id));

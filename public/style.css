@@ -730,6 +730,11 @@ svg.flowchart.pipped { height: 144px; }
 .kp-git dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: var(--fs-10-5); }
 .kp-git dt { color: var(--muted); }
 .kp-git dd { margin: 0; word-break: break-all; }
+.kp-git .kp-path { all: unset; color: var(--text); text-align: left; word-break: break-all; cursor: copy; }
+.kp-git .kp-path:hover, .kp-git .kp-path:focus-visible { color: var(--accent); text-decoration: underline; }
+.kp-git .kp-copied { margin-left: 8px; color: var(--muted); word-break: normal; }
+.kp-git .kp-copied.bad { color: var(--danger); }
+.kp-copied:empty { display: none; }
 .kp-head .pmap-open { margin: 2px 0 0; flex-wrap: wrap; }
 .kp-sec { border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 1.5%, transparent); }
 .kp-sec summary, .kp-none { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 8px; cursor: pointer; }

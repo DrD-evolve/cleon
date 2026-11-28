@@ -9,7 +9,7 @@ import { mix } from '/palette.mjs';
 import { PAL, onPalette, catColor, kmStatusC, kmColors } from '/page-palette.mjs';
 import { radialLayout } from '/radial-layout.mjs';
 import { panelIndex, relatedProjects } from '/knowledge-panel.mjs';
-import { KP_PAGE, kpProjectHtml, kpRelHtml, kpRowsHtml, pmapOpen } from '/project-panel.mjs';
+import { KP_PAGE, kpProjectHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
 const key = new URLSearchParams(location.search).get('key') ?? '';
@@ -55,7 +55,8 @@ $('#pj-panel').addEventListener('click', e => {
   } else if (d.item) {
     const g = b.closest('.kp-list')?.dataset.g, t = g && kp.lists.get(g).find(x => x.id === d.item);
     if (t) showIndexed(t.file, t.name, g === 'belt' ? hub.key : null);
-  } else if (d.app) pmapOpen(project(hub.t), d.app, b, { toast });
+  } else if (d.copyPath !== undefined) kpCopyPath(b);
+  else if (d.app) pmapOpen(project(hub.t), d.app, b, { toast });
 });
 // A section opened or closed stays that way when the panel draws again (a theme change).
 $('#pj-panel').addEventListener('toggle', e => {

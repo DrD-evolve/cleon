@@ -11,7 +11,7 @@
 //   full         the project page's address, for the side panel's "Full view" link; null on the page itself
 // Every name, title, topic and why is set escaped: vault pages and memory notes are untrusted text.
 import { KM_SRC, KM_HOW, PMAP_STATE, pmapState } from '/page-palette.mjs';
-import { linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder } from '/knowledge-panel.mjs';
+import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder } from '/knowledge-panel.mjs';
 
 export const KM_GROUP = { docs: 'Docs & decisions', comms: 'Comms & meetings', outputs: 'Outputs', memory: 'Claude memory' };
 export const KP_PAGE = 25, KP_RELATED = 5;
@@ -23,9 +23,9 @@ export const kpClip = s => (s && s.length > 140 ? `${s.slice(0, 139)}…` : s ??
 
 // A project's description and git state (refreshed by the 60 s Projects poll).
 export function kpGitHtml(ctx, p) {
-  const { esc, dl, ago } = ctx, st = pmapState(p);
+  const { esc, dl, ago } = ctx, st = pmapState(p), b = bashPath(p.path);
   return `<p class="pmap-desc">${p.description ? esc(p.description) : '<span class="placeholder">No description (no README, CLAUDE.md or package.json description, or the folder is excluded).</span>'}</p>`
-    + dl({ path: esc(p.path), state: `<span style="color:${PMAP_STATE[st][0]}">${PMAP_STATE[st][1]}${p.dirty ? ` (${esc(p.dirty)} files)` : ''}</span>`,
+    + dl({ path: b ? `<button class="kp-path" data-copy-path="${esc(bashArg(b))}" title="Copy for Git Bash: paste after cd">${esc(b)}</button><span class="kp-copied" aria-live="polite"></span>` : '—', state: `<span style="color:${PMAP_STATE[st][0]}">${PMAP_STATE[st][1]}${p.dirty ? ` (${esc(p.dirty)} files)` : ''}</span>`,
       branch: esc(p.branch ?? '—'), 'last commit': p.repo ? `${esc(p.lastSubject ?? '—')} (${esc(ago(p.lastCommitAt))})` : '—' });
 }
 // A section's items: a group's newest first (the order of the hub's ray), the belt by topic, newest first in each.
@@ -97,6 +97,15 @@ export function kpRowHtml(ctx, hub, g, t, c) {
     + `<span class="kp-g" style="color:${col}">${glyph}</span><span class="kp-name">${esc(t.name)}</span>`
     + `<span class="kp-age" title="${t.mtime ? esc(new Date(t.mtime).toLocaleString()) : ''}">${esc(kpAge(ctx, t.mtime))}</span>`
     + `${chips.length ? `<span class="kp-chips">${chips.join('')}</span>` : ''}${belt && t.why ? `<span class="kp-why">${esc(kpClip(t.why))}</span>` : ''}</button></div>`;
+}
+
+// Copy a project's Git Bash path (the button's data-copy-path) and say so in the span after it, which clears itself.
+export async function kpCopyPath(btn) {
+  const ok = await navigator.clipboard.writeText(btn.dataset.copyPath).then(() => true, () => false), note = btn.nextElementSibling;
+  clearTimeout(note._t);
+  note.textContent = ok ? 'Copied' : 'Couldn\u2019t copy; select the path instead.';
+  note.classList.toggle('bad', !ok);
+  note._t = setTimeout(() => { note.textContent = ''; note.classList.remove('bad'); }, ok ? 2500 : 6000);
 }
 
 // Open a project in herdr, Git Bash or VS Code. `toast` shows the answer; `opened(p, app)` runs after a success (the board

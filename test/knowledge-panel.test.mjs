@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
-import { beltShares, relatedProjects, relatedPage, liveRecents, orbitingOrder, linkShares, linkReasons, linkWhy, panelIndex } from '../public/knowledge-panel.mjs';
+import { beltShares, relatedProjects, relatedPage, liveRecents, orbitingOrder, linkShares, linkReasons, linkWhy, panelIndex, bashPath, bashArg } from '../public/knowledge-panel.mjs';
 import { projectKey, radialLayout } from '../public/radial-layout.mjs';
 import { buildIndex, parseFolders } from '../lib/knowledge.mjs';
 import { excludePattern } from '../lib/config.mjs';
@@ -187,4 +187,26 @@ test('panelIndex names the hub of each layout entry, its key, its rim items and 
   assert.ok(idx.hubRim.every(r => r.length === 1));
   assert.equal(idx.shares.get('tools/acme-a').get('tools/acme-b'), 1);
   assert.equal(idx.how.length, lay.rim.length);
+});
+
+test('bashPath gives the Git Bash form of a Windows path', () => {
+  assert.equal(bashPath('C:\\dev\\ACME-tools\\ACME-app'), '/c/dev/ACME-tools/ACME-app');
+  assert.equal(bashPath('C:/dev/ACME-tools/ACME-app/'), '/c/dev/ACME-tools/ACME-app');
+  assert.equal(bashPath('D:\\'), '/d');
+  assert.equal(bashPath('E:\\dev'), '/e/dev');
+});
+test('bashPath leaves POSIX paths, converts UNC, and answers empty for nothing', () => {
+  assert.equal(bashPath('/acme/tools/ACME-x'), '/acme/tools/ACME-x');
+  assert.equal(bashPath('/'), '/');
+  assert.equal(bashPath('\\\\acme-srv\\share\\x'), '//acme-srv/share/x');
+  assert.equal(bashPath(''), '');
+  assert.equal(bashPath(undefined), '');
+  assert.equal(bashPath(null), '');
+});
+test('bashArg quotes only what needs it', () => {
+  assert.equal(bashArg('/c/dev/ACME-app'), '/c/dev/ACME-app');
+  assert.equal(bashArg('/c/dev/ACME Project'), "'/c/dev/ACME Project'");
+  assert.equal(bashArg("/c/dev/ACME's app"), "'/c/dev/ACME'\\''s app'");
+  assert.equal(bashArg(''), "''");
+  assert.equal(bashArg(bashPath('C:\\dev\\ACME Project')), "'/c/dev/ACME Project'");
 });

@@ -10,7 +10,7 @@ import { dayLayout, unplaced, limitsChanged, hasCleared, norm, inFocus, focusNow
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
 import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex } from '/knowledge-panel.mjs';
-import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpGitHtml, kpRelHtml, kpRowsHtml, pmapOpen } from '/project-panel.mjs';
+import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -3298,7 +3298,8 @@ kpBody.addEventListener('click', e => {
     kp.shown.set(g, n + KP_PAGE);
     b.insertAdjacentHTML('afterend', kpRowsHtml(kpCtx(), hub, g, n, n + KP_PAGE));
     b.remove();
-  } else if (d.app && hub) pmapOpen(kmProject(hub.t), d.app, b, { toast, opened: pmapOpened });
+  } else if (d.copyPath !== undefined) kpCopyPath(b);
+  else if (d.app && hub) pmapOpen(kmProject(hub.t), d.app, b, { toast, opened: pmapOpened });
 });
 // A section closed with the preview in it closes the preview.
 kpBody.addEventListener('toggle', e => {

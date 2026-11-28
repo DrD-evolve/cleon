@@ -3192,7 +3192,12 @@ function kpEmptyHtml() {
 }
 function kpGit() {
   const el = $('#kp-git'), hub = km.lay?.hubs[kpHubIndex()];
-  if (el && hub) el.innerHTML = kpGitHtml(kpCtx(), kmProject(hub.t));
+  if (!el || !hub) return;
+  // Unchanged (ignoring the copy note): leave it, so the poll keeps the path button's focus and its note.
+  const next = document.createElement('template'), cur = el.cloneNode(true);
+  next.innerHTML = kpGitHtml(kpCtx(), kmProject(hub.t));
+  for (const n of cur.querySelectorAll('.kp-copied')) { n.textContent = ''; n.classList.remove('bad'); }
+  if (next.innerHTML !== cur.innerHTML) el.innerHTML = next.innerHTML;
 }
 const kpRow = id => kpBody.querySelector(`.kp-it[data-id="${CSS.escape(id)}"]`);
 // Scroll the panel (only the panel, not the board) so `el` is at its top.

@@ -88,3 +88,16 @@ test('a ledger that parses but has no files table is moved aside rather than cra
     });
   }
 });
+
+test('a ledger of another version is moved aside under a versioned name, logged once, and a new one started', async () => {
+  await withLedger(async ({ store, projects, logged, dir }) => {
+    await writeFile(store, '{"version":3,"files":{"C--dev-gone/old.jsonl":{"offset":9,"requests":7}}}');
+    await scanUsage({ dir: projects, store });
+    const aside = (await readdir(dir)).filter(n => /^ledger\.v3-\d{4}-\d{2}-\d{2}\.json$/.test(n));
+    assert.equal(aside.length, 1);
+    assert.equal(JSON.parse(await readFile(join(dir, aside[0]), 'utf8')).files['C--dev-gone/old.jsonl'].requests, 7);
+    assert.deepEqual(Object.keys(JSON.parse(await readFile(store, 'utf8')).files), ['C--dev-repo/s1.jsonl']);
+    assert.equal(logged.length, 1);
+    assert.match(logged[0], /version 3, not 4; moved to/);
+  });
+});

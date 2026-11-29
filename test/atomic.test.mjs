@@ -79,3 +79,15 @@ test("sweepTemps removes a crash's old temporary files beside a file, and nothin
     assert.deepEqual((await readdir(dir)).sort(), ['ledger.json', 'ledger.json.456.2.tmp', 'other.json.1.1.tmp']);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('writeFileAtomic: the first save of a file clears its old temporary files, and leaves a fresh one', async () => {
+  const dir = await tmpDir(), file = join(dir, 'x.json');
+  try {
+    const stale = join(dir, 'x.json.1.1.tmp'), fresh = join(dir, 'x.json.1.2.tmp');
+    await writeFile(stale, 'x'); await writeFile(fresh, 'x'); await writeFile(file, '{}');
+    const past = new Date(Date.now() - 10 * 60e3);
+    await utimes(stale, past, past);
+    await writeFileAtomic(file, '{"v":1}');
+    assert.deepEqual((await readdir(dir)).sort(), ['x.json', 'x.json.1.2.tmp']);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

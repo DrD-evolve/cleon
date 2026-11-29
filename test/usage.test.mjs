@@ -215,3 +215,8 @@ test('codexStatus says whether Codex has left any session logs', async () => {
     assert.deepEqual(await codexStatus(dir), { found: true, sessions: 1 });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('scanLines survives a null in a content array', () => {
+  const st = scanLines([user('2026-11-03T10:00:00Z', [null, { type: 'text', text: 'hello' }], { cwd: 'C:/dev/x' })], blank());
+  assert.equal(st.reviewer, false);
+});

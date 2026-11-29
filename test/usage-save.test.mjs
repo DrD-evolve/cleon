@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, appendFile, rm, readFile, readdir, utimes } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, appendFile, rm, readFile, readdir, utimes, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import { scanUsage } from '../lib/usage.mjs';
@@ -99,5 +99,22 @@ test('a ledger of another version is moved aside under a versioned name, logged 
     assert.deepEqual(Object.keys(JSON.parse(await readFile(store, 'utf8')).files), ['C--dev-repo/s1.jsonl']);
     assert.equal(logged.length, 1);
     assert.match(logged[0], /version 3, not 4; moved to/);
+  });
+});
+
+test('a transcript that vanishes between the listing and the read is skipped this scan and counted at the next', async () => {
+  await withLedger(async ({ store, projects }) => {
+    const second = join(projects, 'C--dev-repo', 's2.jsonl');
+    await writeFile(second, `${user('2026-11-03T11:00:00Z', 'hi', 'C:/dev/repo')}
+${reply(2, '2026-11-03T11:01:00Z', 500)}
+`);
+    const racy = (p, flags) => p.endsWith('s1.jsonl') ? Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' })) : open(p, flags);
+    const files = await scanUsage({ dir: projects, store, io: { open: racy } });
+    assert.equal(files['C--dev-repo/s2.jsonl'].requests, 1);
+    assert.equal(files['C--dev-repo/s1.jsonl']?.requests ?? 0, 0);
+    assert.deepEqual(Object.keys(JSON.parse(await readFile(store, 'utf8')).files), ['C--dev-repo/s2.jsonl']);
+    const again = await scanUsage({ dir: projects, store });
+    assert.equal(again['C--dev-repo/s1.jsonl'].requests, 1);
+    assert.equal(again['C--dev-repo/s2.jsonl'].requests, 1);
   });
 });

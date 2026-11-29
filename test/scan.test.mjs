@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import {
-  SCAN_TOOLS, scanArgs, scanWindow, probeDue, scanPrompt, toEpoch, checkScan, readEnvelope, usageTuples, usd, isFiling, filingsIn,
+  SCAN_TOOLS, M365_ONLY, scanArgs, scanWindow, probeDue, scanPrompt, toEpoch, checkScan, readEnvelope, usageTuples, usd, isFiling, filingsIn,
   targetFolder, fileSubject, mergeScan, runScan, parseHours, slotOf, nextScan, inboxView, ingestCommand, scanUsageFiles, localDate, blankState,
 } from '../lib/scan.mjs';
 import { usageReport } from '../lib/usage.mjs';
@@ -23,6 +23,11 @@ const reply = (o = {}) => JSON.stringify({ meetings: [meeting()], transcripts: '
 
 test('scanArgs: read-only by construction — only ToolSearch built in, only Microsoft 365 read tools allowed, dontAsk', () => {
   const a = scanArgs({ model: 'sonnet', budget: 1 });
+  assert.deepEqual(a, ['-p', '--model', 'sonnet', '--output-format', 'json', '--tools', 'ToolSearch', '--setting-sources', '',
+    '--settings', M365_ONLY, '--permission-mode', 'dontAsk', '--no-session-persistence', '--max-budget-usd', '1', '--allowedTools', ...SCAN_TOOLS]);
+  assert.equal(a[a.indexOf('--setting-sources') + 1], '');
+  assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { allowedMcpServers: [{ serverUrl: 'https://microsoft365.mcp.claude.com/mcp' }] });
+  assert.ok(!a.includes('--strict-mcp-config'));
   assert.equal(a[a.indexOf('--tools') + 1], 'ToolSearch');
   assert.equal(a[a.indexOf('--permission-mode') + 1], 'dontAsk');
   assert.ok(a.includes('--no-session-persistence'));

@@ -220,15 +220,16 @@ and on the Inbox panel's Scan now, to find Teams meetings whose transcript isn't
 
 - **Needs:** the `claude` CLI on `PATH`, signed in with a claude.ai account whose Microsoft 365 connector is
   connected. `claude mcp list` should show `claude.ai Microsoft 365 … Connected`. Cleon holds no Microsoft Graph
-  credentials of its own. `--bare`, `--strict-mcp-config` and `--setting-sources` without `user` all drop that
-  connector, which is why the scan doesn't use them.
+  credentials of its own. `--bare` and `--strict-mcp-config` drop that connector, so the scan doesn't use them;
+  `--setting-sources ""` doesn't (the sign-in is not a setting). The run passes `--setting-sources ""` (none of your
+  settings, allow rules, hooks, plugins, user MCP servers or CLAUDE.md) and `--settings` with an `allowedMcpServers`
+  list holding only the connector's URL, `https://microsoft365.mcp.claude.com/mcp`, hardcoded in `lib/scan.mjs`. If
+  Anthropic moves that URL, the run loads no connector and fails: change it there.
 - **What the run can do:** only `outlook_calendar_search`, `read_resource`, `outlook_email_search` and
   `chat_message_search` from that connector, all read-only (the last two look for answers to waiting-on items,
   `lib/waiting.mjs`). Every built-in
   tool but ToolSearch is off (`--tools ToolSearch`: with none at all, every MCP server's tool definitions load up
-  front, which cost $0.50 a run). `--permission-mode dontAsk` refuses everything else. One gap: a tool your own
-  Claude settings pre-allow (`permissions.allow` in `~/.claude/settings.json`) would also run, so keep MCP tools
-  that change things out of that list on a machine that scans.
+  front, which cost $0.50 a run). `--permission-mode dontAsk` refuses everything else.
 - **Settings:** `MC_SCAN_MODEL` (default `haiku`, also used for Ingest's session) and `MC_SCAN_BUDGET` (dollars per
   run, default 1, passed as `--max-budget-usd`).
 - **Cost (measured 2026-11-06, list prices, as the Usage panel counts them):** a scan of the last few hours took
@@ -263,7 +264,7 @@ calendar plus Cleon's candidates (`lib/today.mjs`) into time boxes (`lib/today-p
   elsewhere.
 - **What the run can do:** only `outlook_calendar_search` from that connector (no mail, chat or `read_resource`);
   every built-in tool but ToolSearch is off and `--permission-mode dontAsk` refuses the rest. It is `scanArgs` with
-  a shorter tool list. The same gap applies: a tool your own Claude settings pre-allow would also run. The run may also use Claude Code's built-in `Read`, but only on its own Claude project folder (`<claude dir>/projects/<slug of the run's cwd, %TEMP%/cleon-today-<port>>/`, one per server port so two servers never share it; `<claude dir>` is the `CLAUDE_CONFIG_DIR` the child sees, which leaves out a value set only in `.env`, or `~/.claude`), where Claude Code saves a calendar result over 50,000 characters (a meeting with a few hundred attendees is enough). The cwd is denied with `--disallowedTools Read(/**)` and dontAsk refuses every other path. Claude Code itself already allows `Read` of that whole project folder, which holds only this run's session files. If the slug would be over 200 characters (a very long `%TEMP%`), Claude Code names the folder differently, so the run gets no `Read` and such a day fails as before. The Inbox scan has no `Read` and still fails on such a day (unchanged).
+  a shorter tool list. It shares the scan's pinned config (`--setting-sources ""`, `--settings` naming only the connector). The run may also use Claude Code's built-in `Read`, but only on its own Claude project folder (`<claude dir>/projects/<slug of the run's cwd, %TEMP%/cleon-today-<port>>/`, one per server port so two servers never share it; `<claude dir>` is the `CLAUDE_CONFIG_DIR` the child sees, which leaves out a value set only in `.env`, or `~/.claude`), where Claude Code saves a calendar result over 50,000 characters (a meeting with a few hundred attendees is enough). The cwd is denied with `--disallowedTools Read(/**)` and dontAsk refuses every other path. Claude Code itself already allows `Read` of that whole project folder, which holds only this run's session files. If the slug would be over 200 characters (a very long `%TEMP%`), Claude Code names the folder differently, so the run gets no `Read` and such a day fails as before. The Inbox scan has no `Read` and still fails on such a day (unchanged).
 - **Settings:** `MC_TODAY_HOUR` (local hour of the morning run and the earliest an automatic run starts, default
   8), `MC_TODAY_DAY` (working hours, default `08:00-17:00`), `MC_TODAY_MODEL` (default `sonnet`),
   `MC_TODAY_BUDGET` (dollars per run, default 0.50, passed as `--max-budget-usd`; an empty, non-numeric, zero,
@@ -488,3 +489,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Today planner: cwd is now `%TEMP%/cleon-today-<port>` (one Claude project folder per server); `CLAUDE_CONFIG_DIR` taken from the child's environment; folder also deleted on exit and at start (`removePlannerFilesSync`) | 2026-11-16 |
 | Resources: every machine's block, this machine's included, is built by `machineBlock()` (`public/app.js`); no Ollama line when `ollama` is null, and `lib/resources.mjs` now returns null for an error answer from Ollama too. The "Ollama: not running" line and its `#res-ollama` render are gone. No new environment variable, path, CLI dependency or Windows-only piece | 2026-11-17 |
 | Knowledge project detail: the path row shows and copies the Git Bash form (`/c/...`, `bashPath`/`bashArg` in `public/knowledge-panel.mjs`), which is Git Bash/MSYS-specific (Windows-only piece; a POSIX path passes through unchanged). No new environment variable, data source, path or CLI dependency | 2026-11-28 |
+| Inbox scan and Today planner: `scanArgs` passes `--setting-sources ""` and `--settings` with `allowedMcpServers` holding only the Microsoft 365 connector's URL (new hardcoded URL in `lib/scan.mjs`); not `--strict-mcp-config`, which drops claude.ai connectors. No new environment variable or CLI dependency | 2026-11-29 |

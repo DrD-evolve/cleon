@@ -10,7 +10,7 @@ import {
 import { buildCandidates } from '../lib/today.mjs';
 import { unplaced } from '../public/today-layout.mjs';
 import { usageReport } from '../lib/usage.mjs';
-import { scanUsageFiles, usd } from '../lib/scan.mjs';
+import { scanUsageFiles, usd, M365_ONLY } from '../lib/scan.mjs';
 
 const NOW = new Date(2026, 10, 12, 8, 5).getTime(); // a Thursday, 08:05 local
 const DAY = '2026-11-12', HOURS = { start: 8 * 60, end: 17 * 60 };
@@ -29,7 +29,7 @@ const check = (boxes, o) => checkPlan(reply(boxes, o), { now: NOW, hours: HOURS,
 test('todayArgs: read-only by construction — only the calendar tool, no built-in tool but ToolSearch, dontAsk, the budget as passed', () => {
   const a = todayArgs({ model: 'sonnet', budget: 0.5 });
   assert.deepEqual(TODAY_TOOLS, ['mcp__claude_ai_Microsoft_365__outlook_calendar_search']);
-  assert.deepEqual(a, ['-p', '--model', 'sonnet', '--output-format', 'json', '--tools', 'ToolSearch', '--permission-mode', 'dontAsk',
+  assert.deepEqual(a, ['-p', '--model', 'sonnet', '--output-format', 'json', '--tools', 'ToolSearch', '--setting-sources', '', '--settings', M365_ONLY, '--permission-mode', 'dontAsk',
     '--no-session-persistence', '--max-budget-usd', '0.5', '--allowedTools', 'mcp__claude_ai_Microsoft_365__outlook_calendar_search']);
   for (const x of a) assert.doesNotMatch(x, /^(Bash|PowerShell|Edit|Write|Read|Glob|Grep|NotebookEdit|WebFetch|WebSearch|Agent|Task)\b|bypass|acceptEdits|email_search|chat_message|read_resource/i, x);
   assert.equal(todayArgs()[2], 'sonnet', 'sonnet when no model is given');
@@ -489,7 +489,7 @@ const RULE = 'Read(//c/Users/x/.claude/projects/C--x-cleon-today/**)';
 
 test('todayArgs with a readDir: Read allowed for that folder only, the cwd denied, nothing else added', () => {
   const a = todayArgs({ model: 'sonnet', budget: 0.5, readDir: RDIR });
-  assert.deepEqual(a, ['-p', '--model', 'sonnet', '--output-format', 'json', '--tools', 'ToolSearch,Read', '--permission-mode', 'dontAsk',
+  assert.deepEqual(a, ['-p', '--model', 'sonnet', '--output-format', 'json', '--tools', 'ToolSearch,Read', '--setting-sources', '', '--settings', M365_ONLY, '--permission-mode', 'dontAsk',
     '--no-session-persistence', '--max-budget-usd', '0.5', '--allowedTools', CAL, RULE, '--disallowedTools', 'Read(/**)']);
   assert.equal(a[a.indexOf('--tools') + 1], 'ToolSearch,Read');
   const allowed = a.slice(a.indexOf('--allowedTools') + 1, a.indexOf('--disallowedTools'));

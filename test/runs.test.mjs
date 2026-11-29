@@ -139,7 +139,7 @@ test('a PR found for a ticket with no PR file shows in its sub-steps: open ships
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('an epic folder that vanishes mid-scan is skipped, not a failure for every other epic', async () => {
+test('an epic folder whose read fails lists only its fleet tickets, and the other epics still list', async () => {
   const dir = await mkdtemp(join(os.tmpdir(), 'cleon-runs-'));
   try {
     for (const epic of ['ACME-1', 'ACME-2']) {
@@ -150,6 +150,8 @@ test('an epic folder that vanishes mid-scan is skipped, not a failure for every 
     const list = (p, o) => String(p) === gone
       ? Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' })) : readdir(p, o);
     const { runs } = await listRuns(dir, { lookup: async () => null, readdir: list });
-    assert.ok(runs.some(r => r.epic === 'ACME-2'));
+    assert.deepEqual(runs.find(r => r.epic === 'ACME-2')?.tickets.map(t => t.ticket), ['ACME-10']);
+    // It has no fleet file, so nothing of it is listed: its ticket folder is never read.
+    assert.deepEqual(runs.find(r => r.epic === 'ACME-1')?.tickets, []);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

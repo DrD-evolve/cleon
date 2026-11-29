@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import { deriveStep, parseFleet, listRuns, readRunFile } from '../lib/runs.mjs';
@@ -136,5 +136,20 @@ test('a PR found for a ticket with no PR file shows in its sub-steps: open ships
     assert.equal(by['ACME-312'].step, 'done');
     assert.equal(by['ACME-312'].subSteps.some(x => x.state === 'current'), false);
     assert.equal(by['ACME-312'].subSteps[15].state, 'seen');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('an epic folder that vanishes mid-scan is skipped, not a failure for every other epic', async () => {
+  const dir = await mkdtemp(join(os.tmpdir(), 'cleon-runs-'));
+  try {
+    for (const epic of ['ACME-1', 'ACME-2']) {
+      await mkdir(join(dir, epic, 'ACME-10'), { recursive: true });
+      await writeFile(join(dir, epic, 'ACME-10', 'STAGE'), 'implementing');
+    }
+    const gone = join(dir, 'ACME-1');
+    const list = (p, o) => String(p) === gone
+      ? Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' })) : readdir(p, o);
+    const { runs } = await listRuns(dir, { lookup: async () => null, readdir: list });
+    assert.ok(runs.some(r => r.epic === 'ACME-2'));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

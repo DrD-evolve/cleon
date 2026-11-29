@@ -55,6 +55,7 @@ test('scanPrompt: the window, the projects by category/name with their filed tra
   assert.match(p, /^- strategic\/acme-rollout: Company-wide rollout\. Weekly standups\. \| transcripts filed: 2026-10-26_Weekly_StandUp\.vtt$/m);
   assert.match(p, /^- product\/acme-web: The web app\.$/m);
   assert.match(p, /Read no event and no transcript/);
+  assert.ok(p.includes('If outlook_calendar_search is not among your tools, reply with only {"error":"no-calendar"} instead.'));
   assert.doesNotMatch(p, /meetingTranscriptUrl/);
   assert.match(scanPrompt({ since: 0, until: NOW, projects, probe: true }), /meetingTranscriptUrl/);
 });
@@ -80,7 +81,7 @@ test('checkScan: the promised shape or nothing — malformed replies fail the wh
     [reply({ meetings: [meeting({ id: 'x' })] }), /valid event id/], [reply({ meetings: [meeting({ id: 'a b c d e f g h' })] }), /valid event id/],
     [reply({ meetings: [meeting({ subject: 7 })] }), /without a subject/], [reply({ meetings: [meeting({ start: 'soon' })] }), /unreadable times/],
     [reply({ meetings: [meeting({ end: '2026-11-05T15:00:00' })] }), /unreadable times/], [reply({ meetings: [meeting({ project: ['x'] })] }), /not a name/],
-    [reply({ meetings: ['x'] }), /not an object/],
+    [reply({ meetings: ['x'] }), /not an object/], ['{"error":"no-calendar"}', /connector did not load/],
   ]) { const r = checkScan(bad, { projects, now: NOW }); assert.equal(r.ok, false, bad); assert.match(r.reason, why); }
 });
 

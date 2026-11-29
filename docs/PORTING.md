@@ -224,7 +224,8 @@ and on the Inbox panel's Scan now, to find Teams meetings whose transcript isn't
   `--setting-sources ""` doesn't (the sign-in is not a setting). The run passes `--setting-sources ""` (none of your
   settings, allow rules, hooks, plugins, user MCP servers or CLAUDE.md) and `--settings` with an `allowedMcpServers`
   list holding only the connector's URL, `https://microsoft365.mcp.claude.com/mcp`, hardcoded in `lib/scan.mjs`. If
-  Anthropic moves that URL, the run loads no connector and fails: change it there.
+  Anthropic moves that URL, the run loads no connector: the prompt then asks for `{"error":"no-calendar"}`, which
+  fails the scan (and the Today planner) instead of reading as an empty calendar. Change the URL there.
 - **What the run can do:** only `outlook_calendar_search`, `read_resource`, `outlook_email_search` and
   `chat_message_search` from that connector, all read-only (the last two look for answers to waiting-on items,
   `lib/waiting.mjs`). Every built-in
@@ -490,3 +491,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Resources: every machine's block, this machine's included, is built by `machineBlock()` (`public/app.js`); no Ollama line when `ollama` is null, and `lib/resources.mjs` now returns null for an error answer from Ollama too. The "Ollama: not running" line and its `#res-ollama` render are gone. No new environment variable, path, CLI dependency or Windows-only piece | 2026-11-17 |
 | Knowledge project detail: the path row shows and copies the Git Bash form (`/c/...`, `bashPath`/`bashArg` in `public/knowledge-panel.mjs`), which is Git Bash/MSYS-specific (Windows-only piece; a POSIX path passes through unchanged). No new environment variable, data source, path or CLI dependency | 2026-11-28 |
 | Inbox scan and Today planner: `scanArgs` passes `--setting-sources ""` and `--settings` with `allowedMcpServers` holding only the Microsoft 365 connector's URL (new hardcoded URL in `lib/scan.mjs`); not `--strict-mcp-config`, which drops claude.ai connectors. No new environment variable or CLI dependency | 2026-11-29 |
+| Inbox scan and Today planner: a reply of `{"error":"no-calendar"}` (asked for when the calendar tool is missing, e.g. the connector URL moved) fails the run (`NO_CALENDAR`, `lib/scan.mjs`) instead of reading as an empty calendar. No new environment variable, path or CLI dependency | 2026-11-29 |

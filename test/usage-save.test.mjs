@@ -118,3 +118,14 @@ ${reply(2, '2026-11-03T11:01:00Z', 500)}
     assert.equal(again['C--dev-repo/s2.jsonl'].requests, 1);
   });
 });
+
+test('two first scans at once share one load: the bad ledger is moved aside once, with no failed second move', async () => {
+  await withLedger(async ({ store, projects, logged, dir }) => {
+    await writeFile(store, '{"version":4,"files":{"C--dev-gone/old.jsonl":{"offset":9');
+    await Promise.all([scanUsage({ dir: projects, store }), scanUsage({ dir: projects, store })]);
+    assert.equal((await readdir(dir)).filter(n => /^ledger.corrupt-/.test(n)).length, 1);
+    assert.ok(logged.length >= 1);
+    for (const l of logged) assert.match(l, /moved to/);
+    for (const l of logged) assert.doesNotMatch(l, /could not be moved/);
+  });
+});

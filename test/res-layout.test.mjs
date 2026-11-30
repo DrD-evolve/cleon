@@ -17,7 +17,8 @@ test('the Resources body is a size container, so the layout follows the panel an
 });
 
 test('tiles keep their 150px floor', () => {
-  assert.match(css, /\.res-tiles \{[^}]*minmax\(min\(150px, 100%\), 1fr\)/);
+  const cols = [...css.matchAll(/^\.res-tiles \{([^}]*)\}/gm)].flatMap(m => [...m[1].matchAll(/grid-template-columns:([^;]*)/g)].map(c => c[1].trim()));
+  assert.deepEqual(cols, ['repeat(auto-fill, minmax(min(150px, 100%), 1fr))'], 'one column rule on .res-tiles, and it keeps the floor');
 });
 
 test('each machine count goes side by side only once its blocks fit, never narrower than a block that holds a peer table', () => {

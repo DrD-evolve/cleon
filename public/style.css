@@ -515,7 +515,7 @@ svg.flowchart.pipped { height: 144px; }
   [data-panel="resources"] .res-procs td { display: block; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; max-width: 100%; width: auto; }
   [data-panel="resources"] .res-procs td.pname { flex: 1 0 100%; width: auto; max-width: 100%; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
   [data-panel="resources"] .res-procs td.pname:first-child[data-h]::before { content: none; }
-  [data-panel="resources"] .res-procs td[data-h]:not([data-h=""])::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
+  [data-panel="resources"] .res-procs td[data-h]:not([data-h=""]):not(:empty)::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
   [data-panel="resources"] .res-bar { left: 0; max-width: 100%; }
 }
 @container (max-width: 600px) {
@@ -526,7 +526,7 @@ svg.flowchart.pipped { height: 144px; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pm-tl, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.us-barcell { flex: 1 0 100%; min-width: 0; width: auto; max-width: 100%; overflow: visible; text-overflow: clip; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname { overflow-wrap: break-word; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname:first-child[data-h]::before { content: none; }
-  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td[data-h]:not([data-h=""])::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td[data-h]:not([data-h=""]):not(:empty)::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs tr.us-epic td { border-top: 0; padding-top: 0; }
 }
 /* The five panels' headers wrap, so the minimise and close buttons stay inside a narrow panel */

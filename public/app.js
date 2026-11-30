@@ -3961,7 +3961,7 @@ function labelCells(root) {
   root.querySelectorAll('table').forEach(t => {
     const labels = [];
     t.querySelectorAll('thead tr:first-child th').forEach(th => { for (let i = 0; i < (th.colSpan || 1); i++) labels.push(th.textContent.trim()); });
-    t.querySelectorAll('tbody tr').forEach(tr => { let i = 0; for (const td of tr.cells) { td.dataset.h = labels[i] ?? ''; i += td.colSpan || 1; } });
+    t.querySelectorAll('tbody tr').forEach(tr => { let i = 0; for (const td of tr.cells) { td.dataset.h = td.colSpan >= labels.length ? '' : labels[i] ?? ''; i += td.colSpan || 1; } });
   });
 }
 function renderResources() {

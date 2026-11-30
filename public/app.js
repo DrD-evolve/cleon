@@ -2427,8 +2427,8 @@ function kmDrawLabels(taken) {
   ctx.globalAlpha = 1;
 }
 // A project's lifted disc radius, from its on-screen radius r at `lift` 0 to 1: 1.6 times as big, but never past about a
-// third of the panel, however far the map is zoomed.
-const kmLiftR = (r, lift) => r + (Math.max(r, Math.min(r * 1.6, 0.3 * Math.min(km.W, km.H))) - r) * lift;
+// third of the panel, however far the map is zoomed. Past the cap, lifting brings the disc down to it.
+const kmLiftR = (r, lift) => r + (Math.min(r * 1.6, 0.3 * Math.min(km.W, km.H)) - r) * lift;
 const kmBeside = (x, y, off) => [{ x: x + off, y, align: 'left', base: 'middle' }, { x: x - off, y, align: 'right', base: 'middle' }];
 // A ring's name: its font and the box's size.
 function kmTagSize(text) {

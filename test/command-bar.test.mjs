@@ -74,6 +74,14 @@ test('a message from the preview frame is checked for its source, then Ctrl K op
   assert.match(l.slice(cmdk, esc), /if \(document\.activeElement === frame\) cmdOpen\(\)/);
 });
 
+test('a project chosen before the map loads waits on the panel\'s own load, not a second read', () => {
+  assert.ok(js.includes('const kmTick = single(kmLoadShared);'), 'the panel\'s tick goes through the shared load');
+  assert.match(js, /const kmLoadShared = \(\) => \(kmLoading \?\?= kmLoad\(\)\.finally\(/);
+  const body = fnBody(js, 'commandProject');
+  assert.match(body, /await kmLoadShared\(\)/);
+  assert.doesNotMatch(body, /\bkmLoad\(/);
+});
+
 test('each kind opens through the page\'s own action', () => {
   for (const call of ['setBoardView(v.id)', 'mountPanel(p, { w: p.w, h: p.h, autoPosition: true })', "'/api/session/focus'", 'ticketTile(r.epic, key, null)',
     'openLinearTile(i)', 'openGithubTile(p, kind)', 'kpFly(hub)']) assert.ok(bar.includes(call), call);

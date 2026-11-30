@@ -3048,7 +3048,10 @@ async function kmLoad(refresh) {
     kpRelayout();
   } else if (pruned && !kp.sel && !kp.file) kpRender();
 }
-const kmTick = single(kmLoad);
+// The read in flight, shared: a project chosen in the command bar waits on the panel's own load, not a second one.
+let kmLoading = null;
+const kmLoadShared = () => (kmLoading ??= kmLoad().finally(() => { kmLoading = null; }));
+const kmTick = single(kmLoadShared);
 $('#km-refresh').onclick = () => kmLoad(true);
 paced(() => (isOpen('knowledge') ? kmTick() : undefined), 60000, 0); // only drawn: stops while hidden
 
@@ -3718,7 +3721,7 @@ function commandPanel(id) {
 }
 async function commandProject(id) {
   if (!isOpen('knowledge')) commandPanel('knowledge');
-  if (!km.lay) await kmLoad();
+  if (!km.lay) await kmLoadShared();
   const hub = km.lay?.hubs.find(h => h.id === id);
   if (hub) kpFly(hub);
 }

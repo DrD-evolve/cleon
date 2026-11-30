@@ -195,8 +195,9 @@ export function sectorBounds(lay, i) {
 // A taken box with an `own` key doesn't count against a request with the same `own` (a hub's own mark, say). When no
 // anchor fits, each of the request's `alts` (fields that replace its own, a shorter text and `w`, say) is tried on the
 // same anchors in turn. A label with no such anchor is left out. Requests: { pri, w, h, anchors: [{ x, y,
-// align: left|right|center, base: top|bottom|middle }], own?, alts? } plus whatever the caller wants back; screen
-// pixels. Returns the placed ones (an alt's fields merged in), each with `x`, `y` (its box's top left, text excluded
+// align: left|right|center, base: top|bottom|middle, slide? }], own?, alts? } plus whatever the caller wants back; screen
+// pixels. An anchor with `slide` may shift sideways to keep its box in view (never when the box is wider than the view).
+// Returns the placed ones (an alt's fields merged in), each with `x`, `y` (its box's top left, text excluded
 // from the padding) and `box`.
 export const LABEL_PAD = 3;
 export function placeLabels(requests, { width, height, taken = [] }) {
@@ -205,7 +206,8 @@ export function placeLabels(requests, { width, height, taken = [] }) {
   for (const [r] of order) {
     const fit = v => {
       for (const an of r.anchors) {
-        const x = an.align === 'left' ? an.x : an.align === 'right' ? an.x - v.w : an.x - v.w / 2;
+        let x = an.align === 'left' ? an.x : an.align === 'right' ? an.x - v.w : an.x - v.w / 2;
+        if (an.slide && v.w + 2 * LABEL_PAD <= width) x = Math.min(Math.max(x, LABEL_PAD), width - v.w - LABEL_PAD);
         const y = an.base === 'top' ? an.y : an.base === 'bottom' ? an.y - v.h : an.y - v.h / 2;
         const box = { x0: x - LABEL_PAD, y0: y, x1: x + v.w + LABEL_PAD, y1: y + v.h };
         if (box.x0 < 0 || box.y0 < 0 || box.x1 > width || box.y1 > height) continue;

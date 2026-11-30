@@ -260,3 +260,25 @@ test('placeLabels: a size-only alt (no parts) keeps the label\'s parts and bring
   assert.equal(p.w, 80);
   assert.deepEqual(p.parts, parts);
 });
+
+test('placeLabels: a slide anchor shifts sideways to stay in view, unless the label is wider than the view', () => {
+  const mk = (anchor, w = 100, taken) => placeLabels([{ pri: 0, w, h: 20, anchors: [anchor] }], { width: 300, height: 200, taken })[0];
+  const at = { x: 280, y: 100, align: 'center', base: 'top' };
+  // Without slide, centred at 280 the box runs off the right edge: left out.
+  assert.equal(mk(at), undefined);
+  // With slide: fully in view, shifted left.
+  const s = mk({ ...at, slide: true });
+  assert.equal(s.x, 300 - 100 - LABEL_PAD);
+  assert.ok(s.box.x0 >= 0 && s.box.x1 <= 300);
+  // Too far left likewise shifts right.
+  assert.equal(mk({ ...at, x: 10, slide: true }).x, LABEL_PAD);
+  // Only the slid box is tested against what's taken: blocked where it lands, clear where the block isn't.
+  const clear = mk({ ...at, slide: true }, 100, [{ x0: 280, y0: 90, x1: 300, y1: 130 }]);
+  assert.equal(clear, undefined);
+  assert.equal(mk({ ...at, slide: true }, 100, [{ x0: 0, y0: 90, x1: 150, y1: 130 }]).x, 197);
+  // Wider than the view: rejected.
+  assert.equal(mk({ ...at, x: 150, slide: true }, 320), undefined);
+  // A centred anchor that already fits behaves as before.
+  assert.equal(mk({ x: 150, y: 100, align: 'center', base: 'top', slide: true }).x, 100);
+  assert.equal(mk({ x: 150, y: 100, align: 'center', base: 'top' }).x, 100);
+});

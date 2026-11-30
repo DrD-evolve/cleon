@@ -2729,7 +2729,8 @@ function kmDrawHubs(f, d, sub) {
       const strong = isF || isRel || isSub || isLinked; // the project forward has the largest name on the map
       kmLabel(isSub ? 0.05 : isF ? 0.2 : isS ? 0.3 : isRel || isLinked ? 0.7 : h.labelled ? 2 + h.rank * 0.01 : 5 + (1 - lc), [{ t: name, c: PAL.ink }, count],
         up ? 16 : 10.5, up ? 700 : 600, strong ? 1 : Math.max(m, isS ? 1 : 0) * (sub?.label ?? 1),
-        up ? [off, off * 1.6, off * 2.2].flatMap(o => aroundSpots(x, y, h.ang, o)) : aroundSpots(x, y, h.ang, off), { type: 'hub', i }, { own: `hub${i}`, alts });
+        up ? [off, off * 1.6, off * 2.2].flatMap(o => [...aroundSpots(x, y, h.ang, o), // centred above or below the disc, sliding into the panel
+          { x, y: y + o, align: 'center', base: 'top', slide: true }, { x, y: y - o, align: 'center', base: 'bottom', slide: true }]) : aroundSpots(x, y, h.ang, off), { type: 'hub', i }, { own: `hub${i}`, alts });
     }
   });
   // MC_ROOT's CLAUDE.md, at the centre.

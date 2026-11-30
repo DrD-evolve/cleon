@@ -4,7 +4,7 @@ import { createPacer } from '/pace.mjs';
 import { withAlpha, mix } from '/palette.mjs';
 import { PAL, onPalette, catColor, PMAP_STATE, pmapState, KM_SRC, KM_HOW, kmStatusC, kmColors } from '/page-palette.mjs';
 import { rankCommands } from '/command-rank.mjs';
-import { radialLayout, placeLabels, sectorBounds, LABEL_PAD } from '/radial-layout.mjs';
+import { radialLayout, placeLabels, placeTags, inwardSpots, aroundSpots, sectorBounds, LABEL_PAD } from '/radial-layout.mjs';
 import { defaultPlacement, clampRect, clampRects, dragRect, resizeRect, readFloatState, writeFloatState, narrowScreen } from '/window-layout.mjs';
 import { dayLayout, unplaced, limitsChanged, hasCleared, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
@@ -2425,30 +2425,19 @@ function kmDrawLabels(taken) {
   }
   ctx.globalAlpha = 1;
 }
-// Where a label may go round a point: toward the centre first (a hub's ray is on its outer side), then either side,
-// then above; or just either side.
-const kmInward = (x, y, ang, off) => {
-  const ix = -Math.cos(ang), iy = -Math.sin(ang);
-  return [Math.abs(ix) > 0.45 ? { x: x + ix * off, y, align: ix > 0 ? 'left' : 'right', base: 'middle' } : { x, y: y + iy * off, align: 'center', base: iy > 0 ? 'top' : 'bottom' },
-    { x: x + off, y, align: 'left', base: 'middle' }, { x: x - off, y, align: 'right', base: 'middle' }, { x, y: y - off, align: 'center', base: 'bottom' }];
-};
-// Where a hub's label may go: kmInward's spots, then below, then the four corners.
-const kmAround = (x, y, ang, off) => {
-  const d = off * 0.75;
-  return [...kmInward(x, y, ang, off), { x, y: y + off, align: 'center', base: 'top' },
-    { x: x + d, y: y - d, align: 'left', base: 'bottom' }, { x: x - d, y: y - d, align: 'right', base: 'bottom' },
-    { x: x + d, y: y + d, align: 'left', base: 'top' }, { x: x - d, y: y + d, align: 'right', base: 'top' }];
-};
 const kmBeside = (x, y, off) => [{ x: x + off, y, align: 'left', base: 'middle' }, { x: x - off, y, align: 'right', base: 'middle' }];
-// A ring's name in a box; returns the box, which labels then keep clear of.
-function kmTag(text, x, y, color, alpha = 1) {
-  const ctx = km.ctx, font = `600 ${Math.max(10, PAL.min)}px ${PAL.font.display}`, w = kmTextW(font, text) + 14, h = 18;
-  if (x + w / 2 < 0 || x - w / 2 > km.W || y + h / 2 < 0 || y - h / 2 > km.H) return null;
+// A ring's name: its font and the box's size.
+function kmTagSize(text) {
+  const font = `600 ${Math.max(10, PAL.min)}px ${PAL.font.display}`;
+  return { font, w: kmTextW(font, text) + 14, h: 18 };
+}
+// A ring's name in a box centred on x, y (placeTags chose the spot).
+function kmTagDraw(text, font, w, h, x, y, color, alpha = 1) {
+  const ctx = km.ctx;
   ctx.globalAlpha = alpha; ctx.fillStyle = kmRgba(PAL.surface2, 0.92); ctx.strokeStyle = kmRgba(color, 0.35); ctx.lineWidth = 1;
   ctx.beginPath(); ctx.rect(x - w / 2, y - h / 2, w, h); ctx.fill(); ctx.stroke();
   ctx.font = font; ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 0.5);
   ctx.globalAlpha = 1;
-  return { x0: x - w / 2 - 1, y0: y - h / 2 - 1, x1: x + w / 2 + 1, y1: y + h / 2 + 1 };
 }
 
 // What the pointer is over sets the focus: a hub (or a document, for its hub) or a rim item. The rest dims.
@@ -2464,7 +2453,7 @@ function kmDraw() {
   const f = kmFocus(), d = km.dim, sub = kmSubject();
   kmDrawBackground(sub);
   kmDrawRings();
-  const tags = kmDrawTags(sub); // under the content, so they never hide a hub; labels keep clear of them
+  const tags = kmDrawTags(sub, kmFanBoxes(sub)); // under the content, so they never hide a hub; labels keep clear of them, and they of the fan's names
   kmDrawSpokes(f, d, sub);
   kmDrawRimLines(f, d, sub);
   kmDrawLinkLines(f, sub);
@@ -2680,7 +2669,7 @@ function kmDrawHubs(f, d, sub) {
     // count, then without the project count, and above, below and at the corners of its hub as well.
     const name = { t: s.name.toUpperCase(), c: PAL.ink }, projects = { t: ` ${s.projects}`, c };
     kmLabel(0.4, [name, projects, { t: ` · ${kmItems(s.items)}`, c: kmRgba(c, 0.8) }], 11, 600, sub ? (lit || sm === 1 ? 1 : sm * sub.label) : lit || !f ? 1 : 0.6,
-      [...anchors, ...kmBeside(x, y, off), ...kmAround(x, y, s.amid, off).slice(3)],
+      [...anchors, ...kmBeside(x, y, off), ...aroundSpots(x, y, s.amid, off).slice(3)],
       { type: 'sector', i: s.index }, { alts: [{ parts: [name, projects] }, { parts: [name] }] });
   }
   // Project hubs: sized by how much they hold, brighter the newer their newest document; amber ring: uncommitted changes,
@@ -2731,7 +2720,7 @@ function kmDrawHubs(f, d, sub) {
       const alts = [...len > 12 ? [{ parts: [cut(10), count] }] : [], ...len > 8 ? [{ parts: [cut(6)] }] : []];
       const strong = isF || isRel || isSub || isLinked; // the project forward has the largest name on the map
       kmLabel(isSub ? 0.05 : isF ? 0.2 : isS ? 0.3 : isRel || isLinked ? 0.7 : h.labelled ? 2 + h.rank * 0.01 : 5 + (1 - lc), [{ t: name, c: PAL.ink }, count],
-        up ? 16 : 10.5, up ? 700 : 600, strong ? 1 : Math.max(m, isS ? 1 : 0) * (sub?.label ?? 1), kmAround(x, y, h.ang, (up ? ring + 5 : ring) + 4), { type: 'hub', i }, { own: `hub${i}`, alts });
+        up ? 16 : 10.5, up ? 700 : 600, strong ? 1 : Math.max(m, isS ? 1 : 0) * (sub?.label ?? 1), aroundSpots(x, y, h.ang, (up ? ring + 5 : ring) + 4), { type: 'hub', i }, { own: `hub${i}`, alts });
     }
   });
   // MC_ROOT's CLAUDE.md, at the centre.
@@ -2757,6 +2746,13 @@ function kmFanAt(sub, ii) {
   if (!nd || nd.hidden) return null;
   const hub = km.lay.hubs[sub.hub], it = km.lay.items[ii], [hx, hy] = kmToS(hub.x, hub.y), [rx, ry] = kmToS(it.x, it.y);
   return [rx + (hx + nd.x - rx) * sub.lift, ry + (hy + nd.y - ry) * sub.lift];
+}
+// The fan's name boxes (and "+N more") on screen at full lift, which is where they end up.
+function kmFanBoxes(sub) {
+  if (!sub) return [];
+  const hub = km.lay.hubs[sub.hub], fan = kmFan(sub.hub), [hx, hy] = kmToS(hub.x, hub.y);
+  const box = b => ({ x0: hx + b.x0 - LABEL_PAD, y0: hy + b.y0, x1: hx + b.x1 + LABEL_PAD, y1: hy + b.y1 });
+  return [...fan.res.nodes.map(n => n.label), fan.res.moreBox].filter(Boolean).map(box);
 }
 function kmDrawFan(sub) {
   if (!sub) return [];
@@ -2805,16 +2801,25 @@ function kmDrawFan(sub) {
   }
   return out;
 }
-// The rings' names and the uncharted arc's; muted while a project is forward.
-function kmDrawTags(sub) {
-  const { lay } = km, k = km.cam.k, [cx, cy] = kmToS(0, 0), out = [], q = sub?.mute ?? 1;
-  const tag = (text, x, y, color, alpha = 1) => { const b = kmTag(text, x, y, color, alpha * q); if (b) out.push(b); };
-  tag('PROJECTS', cx, cy - (lay.rings.hub - 12) * k, PAL.accent);
-  tag('DOCUMENTS', cx, cy - lay.rings.doc * k, PAL.muted2);
-  tag('VAULT & NOTES', cx, cy - (lay.rings.rim - 6) * k, KM_SRC.vault[0]);
+// The rings' names and the uncharted arc's; muted while a project is forward. A ring's name sits at the top of its ring,
+// or at the bottom when the fan's names (`avoid`) are there.
+function kmDrawTags(sub, avoid) {
+  const { lay } = km, k = km.cam.k, [cx, cy] = kmToS(0, 0), q = sub?.mute ?? 1;
+  const tags = [];
+  const ring = (text, r, color) => tags.push({ text, color, alpha: 1, spots: [{ x: cx, y: cy - r }, { x: cx, y: cy + r }] });
+  ring('PROJECTS', (lay.rings.hub - 12) * k, PAL.accent);
+  ring('DOCUMENTS', lay.rings.doc * k, PAL.muted2);
+  ring('VAULT & NOTES', (lay.rings.rim - 6) * k, KM_SRC.vault[0]);
   if (lay.uncharted) {
     const u = lay.uncharted, R = u.R + u.lanes * 6.4 + 10, [x, y] = kmToS(Math.cos(u.mid) * R, Math.sin(u.mid) * R);
-    tag(`UNCHARTED · ${u.n}`, x, y, PAL.muted2, 0.9);
+    tags.push({ text: `UNCHARTED · ${u.n}`, color: PAL.muted2, alpha: 0.9, spots: [{ x, y }] });
+  }
+  const sized = tags.map(t => ({ ...t, ...kmTagSize(t.text) }));
+  const out = [];
+  for (const t of placeTags(sized, avoid, { width: km.W, height: km.H })) {
+    if (!t) continue;
+    kmTagDraw(t.text, t.font, t.w, t.h, t.x, t.y, t.color, t.alpha * q);
+    out.push(t.box);
   }
   return out;
 }

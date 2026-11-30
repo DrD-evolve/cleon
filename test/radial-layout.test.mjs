@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { radialLayout, placeLabels, sectorBounds, circularMean, projectKey, GEOM, TAU } from '../public/radial-layout.mjs';
+import { radialLayout, placeLabels, placeTags, aroundSpots, sectorBounds, circularMean, projectKey, GEOM, TAU, LABEL_PAD } from '../public/radial-layout.mjs';
+import { fanLayout } from '../public/fan-layout.mjs';
 
 // Trees shaped like /api/knowledge's (lib/knowledge.mjs), built here: root → category → project → group → item, with
 // belts. Every name is an ACME- one.
@@ -209,4 +210,42 @@ test('placeLabels: a label may touch its own mark but no other, and falls back t
   const two = [req, { ...req, id: 5, pri: 2 }];
   assert.deepEqual(placeLabels(two, { width: 400, height: 400, taken }).map(q => q.id), [4]);
   assert.deepEqual(placeLabels(two, { width: 400, height: 400, taken }), placeLabels(two, { width: 400, height: 400, taken }));
+});
+
+test('a ring tag yields to the fan names: it falls back to its 6 o\'clock spot, or is dropped when none is clear', () => {
+  const [hx, hy] = [400, 400];
+  const items = Array.from({ length: 14 }, (_, i) => ({ id: `ACME-${i}`, mtime: T0 - i * DAY, w: 90 + i * 4 }));
+  const res = fanLayout(items, { dir: -Math.PI / 2, inner: 40 });
+  const abs = b => ({ x0: hx + b.x0 - LABEL_PAD, y0: hy + b.y0, x1: hx + b.x1 + LABEL_PAD, y1: hy + b.y1 });
+  const avoid = [...res.nodes.map(n => n.label).filter(Boolean), res.moreBox].filter(Boolean).map(abs);
+  assert.ok(avoid.length > 5);
+  const mid = avoid[Math.floor(avoid.length / 2)], top = { x: (mid.x0 + mid.x1) / 2, y: (mid.y0 + mid.y1) / 2 };
+  const view = { width: 800, height: 900 };
+  const tag = { text: 'ACME', w: 80, h: 18, spots: [top, { x: hx, y: hy + 300 }] };
+  const [placed] = placeTags([tag], avoid, view);
+  assert.deepEqual([placed.x, placed.y], [hx, hy + 300]);
+  assert.equal(placed.text, 'ACME');
+  for (const o of avoid) assert.ok(!(placed.box.x0 < o.x1 && placed.box.x1 > o.x0 && placed.box.y0 < o.y1 && placed.box.y1 > o.y0));
+  // Nothing blocking: the first spot wins.
+  assert.deepEqual(placeTags([tag], [], view)[0].box, { x0: top.x - 41, y0: top.y - 10, x1: top.x + 41, y1: top.y + 10 });
+  // Every spot blocked: dropped.
+  const other = abs(res.nodes.find(n => n.label && abs(n.label) !== mid).label);
+  const blocked = { ...tag, spots: [top, { x: (other.x0 + other.x1) / 2, y: (other.y0 + other.y1) / 2 }] };
+  assert.equal(placeTags([blocked], avoid, view)[0], null);
+  // A tag whose first spot is wholly off the view is not drawn at all.
+  assert.equal(placeTags([{ ...tag, spots: [{ x: 400, y: -50 }, { x: 400, y: 700 }] }], [], view)[0], null);
+});
+
+test('a hub\'s label spots all keep the label box clear of the hub\'s disc', () => {
+  const off = 24, h = 21;
+  for (const w of [20, 120, 400]) {
+    for (let deg = 0; deg < 360; deg++) {
+      for (const an of aroundSpots(0, 0, deg * Math.PI / 180, off)) {
+        const x = an.align === 'left' ? an.x : an.align === 'right' ? an.x - w : an.x - w / 2;
+        const y = an.base === 'top' ? an.y : an.base === 'bottom' ? an.y - h : an.y - h / 2;
+        const nx = Math.max(x - LABEL_PAD, Math.min(0, x + w + LABEL_PAD)), ny = Math.max(y, Math.min(0, y + h));
+        assert.ok(Math.hypot(nx, ny) >= off - 4, `${deg} deg, w ${w}: ${Math.hypot(nx, ny)}`);
+      }
+    }
+  }
 });

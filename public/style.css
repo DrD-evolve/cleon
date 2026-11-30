@@ -531,7 +531,8 @@ svg.flowchart.pipped { height: 144px; }
 }
 /* The five panels' headers wrap, so the minimise and close buttons stay inside a narrow panel */
 :is([data-panel="resources"], [data-panel="docker"], [data-panel="process"], [data-panel="usage"], [data-panel="activity"]) h2 { flex-wrap: wrap; row-gap: 4px; }
-:is([data-panel="resources"], [data-panel="docker"], [data-panel="process"], [data-panel="usage"], [data-panel="activity"]) h2 :is(.views, .legend) { flex-wrap: wrap; min-width: 0; }
+:is([data-panel="resources"], [data-panel="docker"], [data-panel="process"], [data-panel="usage"], [data-panel="activity"]) h2 :is(.views, .legend) { flex-wrap: wrap; }
+:is([data-panel="resources"], [data-panel="docker"], [data-panel="process"], [data-panel="usage"], [data-panel="activity"]) h2 .views { min-width: 0; }
 #pm-week { max-width: 100%; }
 /* A machine's process table, folded away under its heading */
 .res-fold > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .1em; padding: 2px 0; user-select: none; }
@@ -904,7 +905,9 @@ svg.flowchart.pipped { height: 144px; }
 #act-pause.on { color: var(--working); border-color: var(--working); }
 [data-panel="activity"] h2 { white-space: normal; }
 @media (max-width: 800px) { .act-main { flex-direction: column; } .act-feed { width: auto; border-left: 0; padding-left: 0; max-height: 160px; } }
-@container (max-width: 800px) { .act-main { flex-direction: column; } .act-feed { width: auto; border-left: 0; padding-left: 0; max-height: 160px; } }
+@container (max-width: 560px) { .act-main { flex-direction: column; } .act-feed { width: auto; border-left: 0; padding-left: 0; max-height: 160px; } }
+/* A very narrow feed: the time and duration share a line and the check takes the next */
+@container (max-width: 200px) { .act-row { display: flex; flex-wrap: wrap; gap: 0 6px; } .act-w { order: 1; flex: 1 0 100%; min-width: 0; } }
 
 /* Inbox tab (lib/scan.mjs): the scan's status, then flags by project. */
 .inbox-status { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 2px 2px; font-size: var(--fs-11); color: var(--text); }

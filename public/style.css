@@ -498,6 +498,7 @@ svg.flowchart.pipped { height: 144px; }
 /* In a block the process name gives way first (ellipsis) so the numbers keep their columns and the table fits the block */
 .res-mach .res-procs td.pname { max-width: 0; width: 100%; }
 .res-mach .res-procs th, .res-mach .res-procs td { padding-left: 3px; padding-right: 3px; }
+.res-mach .res-procs th { overflow-wrap: normal; }
 @container (min-width: 480px) {
   .res-machines[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .res-machines[data-n="many"] { grid-template-columns: repeat(auto-fit, minmax(236px, 1fr)); }
@@ -512,7 +513,8 @@ svg.flowchart.pipped { height: 144px; }
   [data-panel="resources"] .res-procs thead { display: none; }
   [data-panel="resources"] .res-procs tr { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
   [data-panel="resources"] .res-procs td { display: block; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; max-width: 100%; width: auto; }
-  [data-panel="resources"] .res-procs td.pname { flex: 1 0 100%; overflow: visible; text-overflow: clip; }
+  [data-panel="resources"] .res-procs td.pname { flex: 1 0 100%; width: auto; max-width: 100%; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
+  [data-panel="resources"] .res-procs td.pname:first-child[data-h]::before { content: none; }
   [data-panel="resources"] .res-procs td[data-h]:not([data-h=""])::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
   [data-panel="resources"] .res-bar { left: 0; max-width: 100%; }
 }
@@ -521,7 +523,9 @@ svg.flowchart.pipped { height: 144px; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs thead { display: none; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs tr { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td { display: block; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; max-width: 100%; width: auto; min-width: 0; }
-  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pm-tl, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.us-barcell { flex: 1 0 100%; min-width: 0; width: auto; overflow: visible; text-overflow: clip; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pm-tl, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.us-barcell { flex: 1 0 100%; min-width: 0; width: auto; max-width: 100%; overflow: visible; text-overflow: clip; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname { overflow-wrap: break-word; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname:first-child[data-h]::before { content: none; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td[data-h]:not([data-h=""])::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
   :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs tr.us-epic td { border-top: 0; padding-top: 0; }
 }

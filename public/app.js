@@ -1187,7 +1187,8 @@ document.addEventListener('click', async e => {
 });
 // Model and effort for a step (or, with no step, each role): what ran it, read from its transcripts, or the role's
 // configured values for a step not reached, marked "configured". Nothing known shows "—", with the reason when the
-// ticket runs on another machine whose answer isn't in. `state.stepModels` is polled only while Flows is open.
+// ticket runs on another machine whose answer isn't in. A row with `why` (what ran it can't be read: a step Codex
+// ran) shows "—" and that reason, never a model. `state.stepModels` is polled only while Flows is open.
 function modelsHtml(id, step) {
   const sm = state.stepModels, data = sm?.tickets?.[id], t = findTicket(id);
   if (!data) {
@@ -1200,7 +1201,7 @@ function modelsHtml(id, step) {
   const tag = (r, list) => r.source === 'configured' && list.length ? ' <span class="res-dim">configured</span>' : '';
   if (!rows.length) return dl({ Model: '—', Effort: '—' });
   return rows.map(r => (rows.length > 1 || !step ? `<div class="ck-head">${esc(r.role)}</div>` : '')
-    + dl({ Model: `${cell(r.model, modelName)}${tag(r, r.model)}`, Effort: `${cell(r.effort, v => v)}${tag(r, r.effort)}` })).join('');
+    + (r.why ? dl({ Model: `— <span class="res-dim">${esc(r.why)}</span>`, Effort: '—' }) : dl({ Model: `${cell(r.model, modelName)}${tag(r, r.model)}`, Effort: `${cell(r.effort, v => v)}${tag(r, r.effort)}` }))).join('');
 }
 async function pollStepModels() {
   if (!isOpen('flows')) return;

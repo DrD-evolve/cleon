@@ -311,3 +311,44 @@ test('mergeStepModels passes `seen` through, and a peer without it has none', ()
   assert.deepEqual(out['box|ACME-1'].seen, { 11: 9 });
   assert.equal(out['box|ACME-2'].seen, undefined);
 });
+
+test('Codex implementer: roleConfig gives it an unread reason; configured keeps it across a launch record', () => {
+  const withModel = adapter.roleConfig({ agents: { implementer: { executor: 'codex', model: 'acme-codex' } } }).implementer;
+  assert.equal(withModel.model, 'acme-codex');
+  assert.match(withModel.unread, /acme-codex/);
+  assert.match(withModel.unread, /Codex/);
+  const bare = adapter.roleConfig({ agents: { implementer: { executor: 'codex' } } }).implementer;
+  assert.equal(bare.model, null);
+  assert.match(bare.unread, /Codex/);
+  assert.doesNotMatch(bare.unread, /configured/);
+  assert.equal('unread' in adapter.roleConfig({ agents: { implementer: { executor: 'claude', model: 'acme-impl' } } }).implementer, false);
+  const l = adapter.launchOf('role=implementer model=acme-launched effort=high');
+  const c = adapter.configured({ agents: { implementer: { executor: 'codex', model: 'acme-codex' } } }, [l]).implementer;
+  assert.equal(c.model, 'acme-launched');
+  assert.equal(c.unread, withModel.unread);
+});
+
+test('Codex implementer: a reached step shows no model, only the reason; a step not reached still shows the configured one', () => {
+  const ran = [
+    { actor: 'planner', model: 'acme-planner', effort: 'high', from: t(1), to: t(20) },
+    { actor: 'implementer', model: 'acme-claude-runner', effort: 'low', from: t(10), to: t(15) },
+  ];
+  const cfgOf = executor => adapter.roleConfig({ agents: { planner: { model: 'acme-plan' }, implementer: { executor, model: 'acme-codex' } } });
+  const codex = ticketModels({ flow: FLOW, current: 'implementing', ran, config: cfgOf('codex') });
+  const impl = codex.steps.implementing.find(r => r.role === 'implementer');
+  assert.deepEqual([impl.source, impl.model, impl.effort], [null, [], []]);
+  assert.ok(impl.why);
+  assert.ok(!JSON.stringify(codex).includes('acme-claude-runner'));
+  assert.equal(codex.steps.implementing.find(r => r.role === 'planner').model.includes('acme-planner'), true);
+  const row = codex.roles.find(r => r.role === 'implementer');
+  assert.deepEqual([row.source, row.model, row.effort], [null, [], []]);
+  assert.ok(row.why);
+  const early = ticketModels({ flow: FLOW, current: 'planning', ran: [], config: cfgOf('codex') });
+  const pending = early.steps.implementing.find(r => r.role === 'implementer');
+  assert.equal(pending.source, 'configured');
+  assert.deepEqual(pending.model, ['acme-codex']);
+  // Without the Codex executor the runner's reply is what ran it, as before.
+  const claude = ticketModels({ flow: FLOW, current: 'implementing', ran, config: cfgOf('claude') });
+  const plain = claude.steps.implementing.find(r => r.role === 'implementer');
+  assert.deepEqual([plain.source, plain.model, plain.why], ['ran', ['acme-claude-runner'], undefined]);
+});

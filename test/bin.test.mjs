@@ -126,12 +126,15 @@ test('herdr, git, docker, ssh, powershell and taskkill are started through lib/b
 });
 
 // The same guard for the modules whose programs (gh, python, tasklist, typeperf, nvidia-smi, Git Bash's ps) a literal
-// name can't catch: resources, github, vscode and activity may not import node:child_process at all.
+// name can't catch: resources, github, vscode and activity may not load node:child_process at all. Any quoted
+// `node:child_process` counts, and a bare `child_process` handed to import, require or getBuiltinModule (activity's
+// diagnostics channel of that name is not a load). Still a tripwire: a require under another name, or a local module
+// passing node's execFile on, gets past it.
 test('resources, github, vscode and activity never import node:child_process', async () => {
   const offenders = [];
   for (const f of ['lib/resources.mjs', 'lib/github.mjs', 'lib/vscode.mjs', 'lib/activity.mjs']) {
     const src = await readFile(join(ROOT, f), 'utf8');
-    if (/(from\s*|import\(\s*|require\(\s*)['"](node:)?child_process['"]/.test(src)) offenders.push(f);
+    if (/['"`]node:child_process['"`]|(from|import\(|require\(|getBuiltinModule\()\s*['"`]child_process['"`]/.test(src)) offenders.push(f);
   }
   assert.deepEqual(offenders, []);
 });

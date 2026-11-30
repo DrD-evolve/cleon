@@ -103,27 +103,32 @@ test('Horizon panels are solid and Neon keeps its blur', () => {
 
 test("the saved theme is applied by a script in each page's head, before the stylesheets", async () => {
   const boots = [];
-  for (const page of ['index.html', 'view.html']) {
+  for (const page of ['index.html', 'view.html', 'project.html']) {
     const html = await readFile(new URL(`../public/${page}`, import.meta.url), 'utf8');
     const m = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(m, page);
     assert.ok(html.indexOf('<script>') < html.indexOf('/style.css'), `${page}: the script comes before style.css`);
     assert.ok(html.indexOf('</head>') > html.indexOf('</script>'), `${page}: the script is in the head`);
+    assert.ok(html.indexOf('<link rel="icon" id="favicon"') > 0 && html.indexOf('id="favicon"') < html.indexOf('<script>'), `${page}: the icon link has the id and comes before the script`);
     boots.push(m[1].replace(/\r/g, ''));
   }
-  assert.equal(boots[0], boots[1], 'both pages carry the same script');
-  const run = store => {
-    const root = { dataset: {} };
+  assert.equal(boots[0], boots[1], 'index and view carry the same script');
+  assert.equal(boots[0], boots[2], 'index and project carry the same script');
+  const run = (store, { noIcon = false } = {}) => {
+    const root = { dataset: {} }, icon = { href: '/icon-192.png' };
     const localStorage = { getItem: k => { if (store === 'throws') throw new Error('blocked'); return store[k] ?? null; } };
-    vm.runInNewContext(boots[0], { document: { documentElement: root }, localStorage });
-    return { ...root.dataset };
+    const document = { documentElement: root, getElementById: id => (id === 'favicon' && !noIcon ? icon : null) };
+    vm.runInNewContext(boots[0], { document, localStorage });
+    return { ...root.dataset, icon: icon.href };
   };
-  assert.deepEqual(run({}), { theme: 'horizon' });
-  assert.deepEqual(run({ 'mc.theme': 'neon' }), { theme: 'neon' });
-  assert.deepEqual(run({ 'mc.theme': 'neon', 'mc.motion': 'calm' }), { theme: 'neon', motion: 'calm' });
-  assert.deepEqual(run({ 'mc.motion': 'full' }), { theme: 'horizon', motion: 'full' });
-  assert.deepEqual(run({ 'mc.theme': 'aurora', 'mc.motion': 'bogus' }), { theme: 'horizon' });
-  assert.deepEqual(run('throws'), { theme: 'horizon' });
+  const H = '/icon-horizon.png', N = '/icon-192.png';
+  assert.deepEqual(run({}), { theme: 'horizon', icon: H });
+  assert.deepEqual(run({ 'mc.theme': 'neon' }), { theme: 'neon', icon: N });
+  assert.deepEqual(run({ 'mc.theme': 'neon', 'mc.motion': 'calm' }), { theme: 'neon', motion: 'calm', icon: N });
+  assert.deepEqual(run({ 'mc.motion': 'full' }), { theme: 'horizon', motion: 'full', icon: H });
+  assert.deepEqual(run({ 'mc.theme': 'aurora', 'mc.motion': 'bogus' }), { theme: 'horizon', icon: H });
+  assert.deepEqual(run('throws'), { theme: 'horizon', icon: H });
+  assert.deepEqual(run({ 'mc.theme': 'neon' }, { noIcon: true }), { theme: 'neon', icon: N }, 'a page with no icon link does not throw');
 });
 
 test('every (family, weight) a theme asks for has an @font-face, so nothing draws with a synthesised or nearest weight', async () => {

@@ -1,7 +1,8 @@
 """Draw the Cleon eye icon. Standard library only.
 
 Writes assets/mission-control-radar.ico (16-256 px, for the desktop shortcut; the file keeps its old name
-so the shortcut still finds it) and public/icon-192.png (the page's static icon). The dashboard animates
+so the shortcut still finds it), public/icon-192.png (Neon's static icon) and public/icon-horizon.png (the same
+eye in Horizon's colours; the pages' head script picks one by the saved theme). The dashboard animates
 its own window icon at runtime (see app.js); this is the still version: an all-seeing eye on the dark
 plate - a cyan almond outline, a cyan iris ring and a dark pupil with a glint. Small sizes use heavier
 strokes and a bigger iris so it still reads at 16 px.
@@ -14,7 +15,11 @@ import struct
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CYAN = (62, 240, 255)
+# Colours per theme: accent, plate top and bottom, white of the eye, pupil, glint. Neon's are the icon's original values.
+NEON = dict(accent=(62, 240, 255), top=(10, 22, 40), bottom=(5, 12, 22), eye=(4, 14, 26), pupil=(2, 6, 12), glint=(230, 255, 255))
+# Horizon's mirror its tokens in public/style.css: --accent #6f9bff, --surface-3 #161d2e and --surface-4 #070a12 (plate),
+# --surface-2 #111726 (white of the eye), --bg #05070d (pupil).
+HORIZON = dict(accent=(111, 155, 255), top=(22, 29, 46), bottom=(7, 10, 18), eye=(17, 23, 38), pupil=(5, 7, 13), glint=(232, 240, 255))
 # The eye is the overlap of two circles: lids meet at x = +-0.72 and open to y = +-0.40.
 LID_C, LID_R = 0.448, 0.848
 
@@ -34,7 +39,7 @@ def band(d, width):
     return max(0.0, min(1.0, (width / 2 - abs(d)) * 40 + 0.5))
 
 
-def sample(x, y, small):
+def sample(x, y, small, pal):
     """Colour of the icon at normalised coordinates x, y in [-1, 1]."""
     px = (0, 0, 0, 0)
     # Rounded-square plate (Windows 11 style), dark navy, a touch lighter at the top.
@@ -43,28 +48,28 @@ def sample(x, y, small):
     if not inside:
         return px
     t = (y + 1) / 2
-    px = (10 - 5 * t, 22 - 10 * t, 40 - 18 * t, 1.0)
+    px = tuple(a + (b - a) * t for a, b in zip(pal["top"], pal["bottom"])) + (1.0,)
     sx, sy = (x * 0.92, y * 0.92) if small else (x, y)          # small sizes: the eye fills more of the plate
     lid = max(math.hypot(sx, sy - LID_C), math.hypot(sx, sy + LID_C)) - LID_R  # < 0 inside the eye
     w = 0.10 if small else 0.065                                # lid stroke width
     if lid < 0:
-        px = over(px, (4, 14, 26), 0.95)                        # white of the eye, dark
-    px = over(px, CYAN, 0.35 * max(0.0, 1 - abs(lid) / 0.16))   # lid glow
-    px = over(px, CYAN, band(lid, w))                           # lid outline
+        px = over(px, pal["eye"], 0.95)                        # white of the eye, dark
+    px = over(px, pal["accent"], 0.35 * max(0.0, 1 - abs(lid) / 0.16))   # lid glow
+    px = over(px, pal["accent"], band(lid, w))                           # lid outline
     r = math.hypot(sx, sy)
     ir, iw = (0.30, 0.11) if small else (0.27, 0.075)           # iris radius and ring width
     if lid < 0:
-        px = over(px, CYAN, 0.18 * max(0.0, min(1.0, (ir - r) * 40)))   # faint iris fill
-        px = over(px, CYAN, band(r - ir, iw))                           # iris ring
-        px = over(px, CYAN, 0.3 * max(0.0, 1 - abs(r - ir) / 0.12))     # its glow
-        px = over(px, (2, 6, 12), max(0.0, min(1.0, ((0.13 if small else 0.12) - r) * 60)))  # pupil
+        px = over(px, pal["accent"], 0.18 * max(0.0, min(1.0, (ir - r) * 40)))   # faint iris fill
+        px = over(px, pal["accent"], band(r - ir, iw))                           # iris ring
+        px = over(px, pal["accent"], 0.3 * max(0.0, 1 - abs(r - ir) / 0.12))     # its glow
+        px = over(px, pal["pupil"], max(0.0, min(1.0, ((0.13 if small else 0.12) - r) * 60)))  # pupil
         if not small:
             g = math.hypot(sx + 0.05, sy + 0.05)
-            px = over(px, (230, 255, 255), max(0.0, min(1.0, (0.035 - g) * 80)))  # glint
+            px = over(px, pal["glint"], max(0.0, min(1.0, (0.035 - g) * 80)))  # glint
     return px
 
 
-def render(n):
+def render(n, pal=NEON):
     small = n <= 24
     ss = 4 if n <= 64 else 2
     rows = []
@@ -76,7 +81,7 @@ def render(n):
                 for si in range(ss):
                     x = ((i + (si + 0.5) / ss) / n) * 2 - 1
                     y = ((j + (sj + 0.5) / ss) / n) * 2 - 1
-                    r, g, b, a = sample(x, y, small)
+                    r, g, b, a = sample(x, y, small, pal)
                     acc[0] += r * a; acc[1] += g * a; acc[2] += b * a; acc[3] += a
             k = ss * ss
             a = acc[3] / k
@@ -110,4 +115,6 @@ if __name__ == '__main__':
         f.write(ico(images))
     with open(os.path.join(ROOT, 'public', 'icon-192.png'), 'wb') as f:
         f.write(png(render(192)))
-    print('wrote assets/mission-control-radar.ico and public/icon-192.png')
+    with open(os.path.join(ROOT, 'public', 'icon-horizon.png'), 'wb') as f:
+        f.write(png(render(192, HORIZON)))
+    print('wrote assets/mission-control-radar.ico, public/icon-192.png and public/icon-horizon.png')

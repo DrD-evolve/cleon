@@ -114,12 +114,19 @@ test("the saved theme is applied by a script in each page's head, before the sty
   }
   assert.equal(boots[0], boots[1], 'index and view carry the same script');
   assert.equal(boots[0], boots[2], 'index and project carry the same script');
-  const run = (store, { noIcon = false } = {}) => {
-    const root = { dataset: {} }, icon = { href: '/icon-192.png' };
+  // The script run in a stub page: `store` is the localStorage content (or 'throws'), `fire` sends a storage event.
+  const load = (store, { noIcon = false } = {}) => {
+    const root = { dataset: {} }, icon = { href: '/icon-192.png' }, listeners = [], events = [];
     const localStorage = { getItem: k => { if (store === 'throws') throw new Error('blocked'); return store[k] ?? null; } };
-    const document = { documentElement: root, getElementById: id => (id === 'favicon' && !noIcon ? icon : null) };
-    vm.runInNewContext(boots[0], { document, localStorage });
-    return { ...root.dataset, icon: icon.href };
+    const document = { documentElement: root, getElementById: id => (id === 'favicon' && !noIcon ? icon : null), dispatchEvent: e => events.push(e.type) };
+    const window = { addEventListener: (type, fn) => listeners.push([type, fn]) };
+    vm.runInNewContext(boots[0], { document, localStorage, window, Event: class { constructor(type) { this.type = type; } } });
+    const fire = key => listeners.filter(([t]) => t === 'storage').forEach(([, fn]) => fn({ key }));
+    return { root, icon, events, store, fire, listeners };
+  };
+  const run = (store, { noIcon = false } = {}) => {
+    const page = load(store, { noIcon });
+    return { ...page.root.dataset, icon: page.icon.href };
   };
   const H = '/icon-horizon.png', N = '/icon-192.png';
   assert.deepEqual(run({}), { theme: 'horizon', icon: H });
@@ -129,6 +136,45 @@ test("the saved theme is applied by a script in each page's head, before the sty
   assert.deepEqual(run({ 'mc.theme': 'aurora', 'mc.motion': 'bogus' }), { theme: 'horizon', icon: H });
   assert.deepEqual(run('throws'), { theme: 'horizon', icon: H });
   assert.deepEqual(run({ 'mc.theme': 'neon' }, { noIcon: true }), { theme: 'neon', icon: N }, 'a page with no icon link does not throw');
+});
+
+test("a theme or motion switch made in another window is applied here by the storage event, with one theme-changed", async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const boot = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const mk = store => {
+    const root = { dataset: {} }, icon = { href: '' }, events = [], listeners = [];
+    vm.runInNewContext(boot, {
+      document: { documentElement: root, getElementById: () => icon, dispatchEvent: e => events.push(e.type) },
+      localStorage: { getItem: k => store[k] ?? null }, window: { addEventListener: (t, fn) => listeners.push([t, fn]) },
+      Event: class { constructor(type) { this.type = type; } },
+    });
+    assert.deepEqual(events, [], 'nothing is announced for the first apply: no one is listening yet');
+    assert.deepEqual(listeners.map(l => l[0]), ['storage']);
+    return { root, icon, events, fire: key => listeners[0][1]({ key }) };
+  };
+  const store = { 'mc.theme': 'horizon' };
+  const w = mk(store);
+  assert.equal(w.icon.href, '/icon-horizon.png');
+  store['mc.theme'] = 'neon'; w.fire('mc.theme');
+  assert.deepEqual({ ...w.root.dataset }, { theme: 'neon' }); assert.equal(w.icon.href, '/icon-192.png');
+  assert.deepEqual(w.events, ['cleon:theme-changed']);
+  // Motion only: the dataset follows, no redraw is announced. Clearing it (removeItem) takes it off again.
+  store['mc.motion'] = 'calm'; w.fire('mc.motion');
+  assert.deepEqual({ ...w.root.dataset }, { theme: 'neon', motion: 'calm' }); assert.equal(w.events.length, 1);
+  delete store['mc.motion']; w.fire('mc.motion');
+  assert.deepEqual({ ...w.root.dataset }, { theme: 'neon' }); assert.equal(w.events.length, 1);
+  // The same theme written again, or another key: nothing to announce, and another key is not even read.
+  w.fire('mc.theme'); assert.equal(w.events.length, 1);
+  store['mc.theme'] = 'horizon'; w.fire('mc.layout.dev');
+  assert.deepEqual({ ...w.root.dataset }, { theme: 'neon' }); assert.equal(w.icon.href, '/icon-192.png');
+  // A cleared store (key null) puts both back to the defaults and announces the theme change once.
+  store['mc.theme'] = 'neon'; store['mc.motion'] = 'full'; w.fire('mc.theme');
+  const before = w.events.length;
+  for (const k of Object.keys(store)) delete store[k];
+  w.fire(null);
+  assert.deepEqual({ ...w.root.dataset }, { theme: 'horizon' }); assert.equal(w.icon.href, '/icon-horizon.png');
+  assert.equal(w.events.length, before + 1);
+  assert.deepEqual(w.events.slice(-1), ['cleon:theme-changed']);
 });
 
 test('every (family, weight) a theme asks for has an @font-face, so nothing draws with a synthesised or nearest weight', async () => {

@@ -9,13 +9,21 @@
     // The saved theme and motion, applied before the first paint so the page never shows the other look first.
     // The ＋ Panels menu writes mc.theme and mc.motion (app.js). Horizon unless the saved theme is neon; motion follows the system unless full or calm.
     // The tab icon follows the theme too: Horizon's eye or Neon's. On / app.js then draws the live one over it.
-    try {
-      var root = document.documentElement, theme = localStorage.getItem('mc.theme'), motion = localStorage.getItem('mc.motion');
-      root.dataset.theme = theme === 'neon' ? 'neon' : 'horizon';
-      if (motion === 'full' || motion === 'calm') root.dataset.motion = motion;
-    } catch (e) { document.documentElement.dataset.theme = 'horizon'; }
-    var icon = document.getElementById('favicon');
-    if (icon) icon.href = document.documentElement.dataset.theme === 'neon' ? '/icon-192.png' : '/icon-horizon.png';
+    // A switch made in another window arrives as a storage event: apply again, and when the theme changed tell the page
+    // (cleon:theme-changed) so its colours, canvases and live icon are drawn again. A motion switch needs no redraw.
+    (function () {
+      function apply() {
+        var root = document.documentElement, was = root.dataset.theme, theme = 'horizon', motion = null;
+        try { theme = localStorage.getItem('mc.theme') === 'neon' ? 'neon' : 'horizon'; motion = localStorage.getItem('mc.motion'); } catch (e) {}
+        root.dataset.theme = theme;
+        if (motion === 'full' || motion === 'calm') root.dataset.motion = motion; else delete root.dataset.motion;
+        var icon = document.getElementById('favicon');
+        if (icon) icon.href = theme === 'neon' ? '/icon-192.png' : '/icon-horizon.png';
+        if (was && was !== theme) document.dispatchEvent(new Event('cleon:theme-changed'));
+      }
+      apply();
+      window.addEventListener('storage', function (e) { if (!e.key || e.key === 'mc.theme' || e.key === 'mc.motion') apply(); });
+    })();
   </script>
   <link rel="stylesheet" href="/fonts.css">
   <link rel="stylesheet" href="/style.css">

@@ -46,13 +46,14 @@ test('adapter launchOf and configured: the launch record when there is one (a "-
   assert.equal(adapter.launchOf('role=reviewer mode=pane model=unset effort=high').model, null);
   assert.equal(adapter.launchOf('not a record'), null);
   assert.equal(adapter.launchOf(null), null);
-  const cfg = { agents: { planner: { model: 'acme-cfg' }, orchestrator: { effort: 'medium' }, reviewer: { model: 'acme-rev' } } };
+  const cfg = adapter.roleConfig({ agents: { planner: { model: 'acme-cfg' }, orchestrator: { effort: 'medium' }, reviewer: { model: 'acme-rev' } } });
   // The pane started without --effort (and the reviewer without either flag): the config's values never stand in.
   const c = adapter.configured(cfg, [l, adapter.launchOf('role=reviewer model=- effort=-')]);
   assert.deepEqual(c.planner, { model: 'acme-launched', effort: null });
   assert.deepEqual(c.reviewer, { model: null, effort: null });
   assert.deepEqual(c.implementer, { model: null, effort: null });
   assert.deepEqual(adapter.configured(cfg, []).planner, { model: 'acme-cfg', effort: 'medium' });
+  assert.equal(cfg.planner.model, 'acme-cfg'); // the launch record didn't write into the roles it was given
 });
 
 test('ticketLaunches reads the ticket folder\'s launch records', async () => {
@@ -323,7 +324,7 @@ test('Codex implementer: roleConfig gives it an unread reason; configured keeps 
   assert.doesNotMatch(bare.unread, /configured/);
   assert.equal('unread' in adapter.roleConfig({ agents: { implementer: { executor: 'claude', model: 'acme-impl' } } }).implementer, false);
   const l = adapter.launchOf('role=implementer model=acme-launched effort=high');
-  const c = adapter.configured({ agents: { implementer: { executor: 'codex', model: 'acme-codex' } } }, [l]).implementer;
+  const c = adapter.configured(adapter.roleConfig({ agents: { implementer: { executor: 'codex', model: 'acme-codex' } } }), [l]).implementer;
   assert.equal(c.model, 'acme-launched');
   assert.equal(c.unread, withModel.unread);
 });
@@ -333,7 +334,8 @@ test('Codex implementer: a reached step shows no model, only the reason; a step 
     { actor: 'planner', model: 'acme-planner', effort: 'high', from: t(1), to: t(20) },
     { actor: 'implementer', model: 'acme-claude-runner', effort: 'low', from: t(10), to: t(15) },
   ];
-  const cfgOf = executor => adapter.roleConfig({ agents: { planner: { model: 'acme-plan' }, implementer: { executor, model: 'acme-codex' } } });
+  // As the server builds it: configured() over the roleConfig result kept per runs dir.
+  const cfgOf = executor => adapter.configured(adapter.roleConfig({ agents: { planner: { model: 'acme-plan' }, implementer: { executor, model: 'acme-codex' } } }), []);
   const codex = ticketModels({ flow: FLOW, current: 'implementing', ran, config: cfgOf('codex') });
   const impl = codex.steps.implementing.find(r => r.role === 'implementer');
   assert.deepEqual([impl.source, impl.model, impl.effort], [null, [], []]);

@@ -238,18 +238,20 @@ export function aroundSpots(x, y, ang, off) {
     { x: x + d, y: y + d, align: 'left', base: 'top' }, { x: x - d, y: y + d, align: 'right', base: 'top' }];
 }
 
-// Pure: each ring tag at the first of its spots (box centres) whose box crosses none of the `avoid` boxes. Tags:
-// { w, h, spots: [{ x, y }], …rest }. Returns one entry per tag, in order: the tag with its chosen `x`, `y` and `box`
-// (1 px wider than the tag all round), or null when it's dropped: no spot is clear, or its first spot lies wholly
-// outside the view (`width` × `height`). A later spot outside the view is skipped.
+// Pure: each ring tag at the first of its spots (box centres) whose box crosses none of the `avoid` boxes and no tag
+// placed before it. Tags: { w, h, spots: [{ x, y }], …rest }. Returns one entry per tag, in order: the tag with its
+// chosen `x`, `y` and `box` (1 px wider than the tag all round), or null when it's dropped: no spot is clear, or its
+// first spot lies wholly outside the view (`width` × `height`). A later spot outside the view is skipped.
 export function placeTags(tags, avoid, { width = Infinity, height = Infinity } = {}) {
   const out = (t, s) => t.w / 2 + s.x < 0 || s.x - t.w / 2 > width || s.y + t.h / 2 < 0 || s.y - t.h / 2 > height;
+  const taken = [...avoid];
   return tags.map(t => {
     if (!t.spots.length || out(t, t.spots[0])) return null;
     for (const s of t.spots) {
       if (out(t, s)) continue;
       const box = { x0: s.x - t.w / 2 - 1, y0: s.y - t.h / 2 - 1, x1: s.x + t.w / 2 + 1, y1: s.y + t.h / 2 + 1 };
-      if (avoid.some(o => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0)) continue;
+      if (taken.some(o => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0)) continue;
+      taken.push(box);
       return { ...t, x: s.x, y: s.y, box };
     }
     return null;

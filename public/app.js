@@ -2816,18 +2816,18 @@ function kmDrawFan(sub) {
   return out;
 }
 // The rings' names and the uncharted arc's; muted while a project is forward. A ring's name sits at the top of its ring,
-// or at the bottom when the fan's names (`avoid`) are there.
+// or at the bottom when the fan's names (`avoid`) or the uncharted arc's name (placed first: it has one spot) are there.
 function kmDrawTags(sub, avoid) {
   const { lay } = km, k = km.cam.k, [cx, cy] = kmToS(0, 0), q = sub?.mute ?? 1;
   const tags = [];
-  const ring = (text, r, color) => tags.push({ text, color, alpha: 1, spots: [{ x: cx, y: cy - r }, { x: cx, y: cy + r }] });
-  ring('PROJECTS', (lay.rings.hub - 12) * k, PAL.accent);
-  ring('DOCUMENTS', lay.rings.doc * k, PAL.muted2);
-  ring('VAULT & NOTES', (lay.rings.rim - 6) * k, KM_SRC.vault[0]);
   if (lay.uncharted) {
     const u = lay.uncharted, R = u.R + u.lanes * 6.4 + 10, [x, y] = kmToS(Math.cos(u.mid) * R, Math.sin(u.mid) * R);
     tags.push({ text: `UNCHARTED · ${u.n}`, color: PAL.muted2, alpha: 0.9, spots: [{ x, y }] });
   }
+  const ring = (text, r, color) => tags.push({ text, color, alpha: 1, spots: [{ x: cx, y: cy - r }, { x: cx, y: cy + r }] });
+  ring('PROJECTS', (lay.rings.hub - 12) * k, PAL.accent);
+  ring('DOCUMENTS', lay.rings.doc * k, PAL.muted2);
+  ring('VAULT & NOTES', (lay.rings.rim - 6) * k, KM_SRC.vault[0]);
   const sized = tags.map(t => ({ ...t, ...kmTagSize(t.text) }));
   const out = [];
   for (const t of placeTags(sized, avoid, { width: km.W, height: km.H })) {

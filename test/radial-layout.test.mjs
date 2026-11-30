@@ -236,6 +236,20 @@ test('a ring tag yields to the fan names: it falls back to its 6 o\'clock spot, 
   assert.equal(placeTags([{ ...tag, spots: [{ x: 400, y: -50 }, { x: 400, y: 700 }] }], [], view)[0], null);
 });
 
+test('placeTags: a tag whose box (not just its centre) touches a name moves; a later spot off the view is skipped; tags keep off each other', () => {
+  const view = { width: 800, height: 600 }, tag = { w: 80, h: 18 };
+  // The spot's centre is clear of the name, but the box's right end reaches it.
+  const name = { x0: 435, y0: 95, x1: 500, y1: 105 };
+  assert.deepEqual(placeTags([{ ...tag, spots: [{ x: 400, y: 100 }, { x: 400, y: 500 }] }], [name], view)[0].y, 500);
+  // Its second spot is off the view, so it goes on to the third.
+  const p = placeTags([{ ...tag, spots: [{ x: 400, y: 100 }, { x: 400, y: 900 }, { x: 400, y: 300 }] }], [name], view)[0];
+  assert.deepEqual([p.x, p.y], [400, 300]);
+  // A tag placed earlier counts as taken: the second one falls back, or is dropped with nowhere else to go.
+  const [a, b] = placeTags([{ ...tag, spots: [{ x: 400, y: 500 }] }, { ...tag, spots: [{ x: 400, y: 510 }, { x: 400, y: 200 }] }], [], view);
+  assert.deepEqual([a.y, b.y], [500, 200]);
+  assert.equal(placeTags([{ ...tag, spots: [{ x: 400, y: 500 }] }, { ...tag, spots: [{ x: 400, y: 510 }] }], [], view)[1], null);
+});
+
 test('a hub\'s label spots all keep the label box clear of the hub\'s disc', () => {
   const off = 24, h = 21;
   for (const w of [20, 120, 400]) {

@@ -13,7 +13,7 @@ Server and no Ollama). Update it **in the same commit** when a change:
 - relies on something new from the orchestration plugin's run files or commands,
 - adds a Windows-only piece.
 
-Add a row to its "Kept in sync" table, with the date and commit.
+Add a row to its "Kept in sync" table: what changed and the date. A row carries no commit hash or PR number (neither is known when the row is written); `git log -S '<row text>' -- docs/PORTING.md` finds the commit.
 
 ## Testing changes
 

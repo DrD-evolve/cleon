@@ -195,6 +195,20 @@ test('every (family, weight) a theme asks for has an @font-face, so nothing draw
   for (const m of css.matchAll(/font-weight:\s*(\d{3})/g)) { asked.ui.add(+m[1]); asked.data.add(+m[1]); }
   for (const m of css.matchAll(/font:\s*(\d{3})\s[^;{}]*?var\(--(ui|data|display)\)/g)) asked[m[2]].add(+m[1]);
   for (const m of app.matchAll(/(\d{3}) [^`'"]*?\$\{PAL\.font\.(ui|data|display)\}/g)) asked[m[2]].add(+m[1]);
+  // The map's labels pass their weight as kmLabel's fourth argument (drawn in --ui): every number written there.
+  let calls = 0;
+  for (const m of app.matchAll(/kmLabel\(/g)) {
+    const args = []; let depth = 0, cur = '';
+    for (const ch of app.slice(m.index + m[0].length)) {
+      if (depth === 0 && (ch === ',' || ch === ')')) { args.push(cur); cur = ''; if (ch === ')') break; continue; }
+      if ('([{'.includes(ch)) depth++; else if (')]}'.includes(ch)) depth--;
+      cur += ch;
+    }
+    if (/^\s*pri\s*$/.test(args[0])) continue; // the definition
+    calls++;
+    for (const w of args[3].matchAll(/\b\d{3}\b/g)) asked.ui.add(+w[0]);
+  }
+  assert.ok(calls >= 5, 'found the kmLabel calls');
   assert.ok(asked.display.has(500) && asked.display.has(600), 'the scan found the display weights');
   const first = (theme, tok, seen = 0) => {
     const v = T[theme][tok];

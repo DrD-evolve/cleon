@@ -1,5 +1,5 @@
 import { marked, mdHtml, showFile } from '/viewer.mjs';
-import { PREVIEW_ESC } from '/view-lib.mjs';
+import { PREVIEW_ESC, PREVIEW_CMDK } from '/view-lib.mjs';
 import { createPacer } from '/pace.mjs';
 import { withAlpha, mix } from '/palette.mjs';
 import { PAL, onPalette, catColor, PMAP_STATE, pmapState, KM_SRC, KM_HOW, kmStatusC, kmColors } from '/page-palette.mjs';
@@ -2997,12 +2997,15 @@ function kmInit() {
   // a dialog) disarms it, as a click elsewhere does.
   addEventListener('pointerdown', e => { km.active = !!e.target.closest?.('[data-panel="knowledge"]'); }, true);
   addEventListener('focusin', e => { if (!e.target.closest?.('[data-panel="knowledge"]')) km.active = false; }, true);
-  // Esc inside an HTML preview's frame never reaches this page: the frame says so with PREVIEW_ESC (viewer.mjs). Only
-  // that exact message from the open preview's own frame counts, and all it does is close the preview, with focus back
-  // on its row so the next Esc goes on to the selection. An open drawer still goes first: that Esc closes it instead.
+  // Esc and Ctrl K inside an HTML preview's frame never reach this page: the frame says so with PREVIEW_ESC or
+  // PREVIEW_CMDK (viewer.mjs). Only those exact messages from the open preview's own frame count. Ctrl K focuses the
+  // command bar, as on the page. Esc closes the preview, with focus back on its row so the next Esc goes on to the
+  // selection. An open drawer still goes first: that Esc closes it instead.
   addEventListener('message', e => {
     const frame = kp.pv && kpRow(kp.pv)?.querySelector('.kp-pv iframe');
-    if (!frame || e.source !== frame.contentWindow || e.data !== PREVIEW_ESC) return;
+    if (!frame || e.source !== frame.contentWindow) return;
+    if (e.data === PREVIEW_CMDK) { cmdOpen(); return; } // Ctrl K inside the frame: the bar, as on the page
+    if (e.data !== PREVIEW_ESC) return;
     if ($('#drawer')?.classList.contains('open')) { closeDrawer(); return; }
     const btn = kpRow(kp.pv).querySelector('.kp-row');
     kpClosePreview();
@@ -3666,9 +3669,10 @@ function initBoard() {
 
 /* ---------- Command bar: jump to anything the page already holds ---------- */
 // Ctrl K (Cmd K) focuses the box in the header. What it finds comes from `state`, `VIEWS`, `PANELS` and the Knowledge
-// map's hubs as they are; typing starts no request. Choosing "Search Knowledge for …" hands the text to the Knowledge
+// map's hubs as they are. Projects come from the map's hubs or, before the map has loaded, from one /api/knowledge read
+// when the bar takes focus (never while typing); typing starts no request. Choosing "Search Knowledge for …" hands the text to the Knowledge
 // search box, which is the only request the bar can cause. Ranking is public/command-rank.mjs.
-const cmd = { input: $('#cmd-input'), list: $('#cmd-list'), status: $('#cmd-status'), opts: [], at: -1 };
+const cmd = { input: $('#cmd-input'), list: $('#cmd-list'), status: $('#cmd-status'), opts: [], at: -1, hubs: null, hubsAt: 0, hubsLoading: false };
 const CMD_KIND = { view: 'View', panel: 'Panel', session: 'Session', ticket: 'Flow ticket', issue: 'Linear', pr: 'Pull request', project: 'Project' };
 // The page's own things, each with the action that opens it. Built per keystroke from what the page holds now.
 function commandItems() {
@@ -3688,7 +3692,7 @@ function commandItems() {
   const g = state.github;
   for (const [list, kind] of [[g?.reviewRequests, 'review'], [g?.myPrs, 'mine']]) for (const p of list ?? [])
     items.push({ kind: 'pr', id: `pr:${p.url}`, name: `${p.repository.name}#${p.number} ${p.title}`, sub: kind === 'review' ? 'review requested' : 'yours', you: kind === 'review', go: () => openGithubTile(p, kind) });
-  for (const h of km.lay?.hubs ?? []) {
+  for (const h of km.lay?.hubs ?? cmd.hubs ?? []) {
     items.push({ kind: 'project', id: `project:${h.id}`, name: h.t.name, sub: h.t.category ?? '', go: () => commandProject(h.id) });
     // Its own page, in a new tab.
     items.push({ kind: 'project', id: `project-full:${h.id}`, name: `${h.t.name} · full view`, sub: h.t.category ?? '', go: () => window.open(`/project?key=${encodeURIComponent(h.key)}`, '_blank', 'noopener') });
@@ -3711,9 +3715,11 @@ function commandPanel(id) {
   el?.scrollIntoView({ block: 'nearest' });
   el?.animate([{ filter: 'brightness(1.8)' }, {}], 400);
 }
-function commandProject(id) {
+async function commandProject(id) {
   if (!isOpen('knowledge')) commandPanel('knowledge');
-  setTimeout(() => { const hub = km.lay?.hubs.find(h => h.id === id); if (hub) kpFly(hub); }, 0);
+  if (!km.lay) await kmLoad();
+  const hub = km.lay?.hubs.find(h => h.id === id);
+  if (hub) kpFly(hub);
 }
 function commandKnowledge(text) {
   if (!isOpen('knowledge')) commandPanel('knowledge');
@@ -3787,7 +3793,22 @@ function cmdRender() {
   cmdActive(shown ? 0 : -1);
 }
 cmd.input.oninput = cmdRender;
-cmd.input.onfocus = () => { if (cmd.input.value.trim()) cmdRender(); };
+// Before the Knowledge map has loaded, its projects come from one read when the bar takes focus, at most once a minute
+// (stamped only when it worked, so a failed read tries again on the next focus). Never from typing.
+function cmdLoadProjects() {
+  if (km.lay || cmd.hubsLoading || Date.now() - cmd.hubsAt < 60000) return;
+  cmd.hubsLoading = true;
+  api('/api/knowledge').then(d => {
+    if (d?.tree) {
+      cmd.hubs = radialLayout(d.tree).hubs;
+      cmd.hubsAt = Date.now();
+      if (document.activeElement === cmd.input && cmd.input.value.trim()) cmdRender();
+    }
+  }).finally(() => { cmd.hubsLoading = false; });
+}
+// Focus and select the box: Ctrl K on the page, or from inside a preview's frame.
+function cmdOpen() { cmd.input.focus(); cmd.input.select(); }
+cmd.input.onfocus = () => { cmdLoadProjects(); if (cmd.input.value.trim()) cmdRender(); };
 cmd.input.onkeydown = e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
@@ -3806,8 +3827,7 @@ addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'k') return;
   e.preventDefault();
   e.stopPropagation();
-  cmd.input.focus();
-  cmd.input.select();
+  cmdOpen();
 }, true);
 // A click or a Tab away closes the list; the box keeps its text.
 addEventListener('mousedown', e => { if (!cmd.list.hidden && !e.target.closest('#cmdbar')) cmdClose(); }, true);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Marked } from 'marked';
-import { safeUrl, markdownSafety, vttTurns, viewKind, fmtSize, escFrameDoc, offlineFrameDoc, htmlCharset, PREVIEW_ESC } from '../public/view-lib.mjs';
+import { safeUrl, markdownSafety, vttTurns, viewKind, fmtSize, escFrameDoc, offlineFrameDoc, htmlCharset, PREVIEW_ESC, PREVIEW_CMDK } from '../public/view-lib.mjs';
 
 const md = new Marked(markdownSafety);
 // An attribute value as the browser reads it: character references decoded once (a numeric one even without its ";").
@@ -101,14 +101,15 @@ test('viewKind picks how each type is shown; fmtSize reads a byte count', () => 
   assert.deepEqual([0, 1023, 1024, 1536, 5 * 1024 ** 2, 3 * 1024 ** 3].map(fmtSize), ['0 B', '1023 B', '1.0 KB', '1.5 KB', '5.0 MB', '3.0 GB']);
 });
 
-test('a Knowledge preview frame: the fixed Esc script sending the one fixed message first, then the file', () => {
+test('a Knowledge preview frame: the fixed Esc script sending the two fixed messages first, then the file', () => {
   for (const file of ['<!doctype html><p>ACME report</p>', '<p>ACME</p><textarea>unclosed', '<p>ACME</p><!-- unclosed']) {
     const doc = escFrameDoc(file);
     assert.ok(doc.endsWith(file));
     assert.equal(doc.slice(0, -file.length),
-      `<script>(function(p){addEventListener('keydown',function(e){if(e.key==='Escape')p.postMessage("cleon:preview-esc",'*')},true)})(parent)</script>`);
+      `<script>(function(p){addEventListener('keydown',function(e){if(e.key==='Escape')p.postMessage("cleon:preview-esc",'*');else if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();p.postMessage("cleon:preview-cmdk",'*')}},true)})(parent)</script>`);
   }
   assert.equal(PREVIEW_ESC, 'cleon:preview-esc');
+  assert.equal(PREVIEW_CMDK, 'cleon:preview-cmdk');
 });
 
 test('htmlCharset reads an HTML file as the server serves it: the sent charset, a byte-order mark, a <meta> charset, else UTF-8', () => {

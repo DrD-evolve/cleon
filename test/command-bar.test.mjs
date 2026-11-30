@@ -32,7 +32,7 @@ test('Ctrl K and Cmd K are taken in the capture phase with preventDefault, whate
   assert.match(listener, /\n\}, true\);$/, 'in the capture phase');
   assert.match(listener, /e\.key\.toLowerCase\(\) !== 'k'/);
   assert.match(listener, /e\.preventDefault\(\)/);
-  assert.match(listener, /cmd\.input\.focus\(\)/);
+  assert.match(listener, /cmdOpen\(\)/);
 });
 
 test('Escape in the bar is handled and stopped on the bar; the global handler is untouched', () => {
@@ -40,11 +40,36 @@ test('Escape in the bar is handled and stopped on the bar; the global handler is
   assert.ok(js.includes("addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });"), 'the global Escape handler is as it was');
 });
 
-test('typing asks for nothing: the bar section has no fetch, api() or timer', () => {
+// A function's text from its `function name(` to its closing line (the first newline + "}").
+const fnBody = (code, name) => code.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`))?.[0] ?? '';
+
+test('typing asks for nothing: the bar section has no fetch, api() or timer beyond the one read on focus', () => {
   const code = bar.replace(/\/\/.*$/gm, '');
-  assert.doesNotMatch(code, /\bfetch\(|\bapi\(|\bsetInterval\(|XMLHttpRequest|sendBeacon/);
+  const loader = fnBody(code, 'cmdLoadProjects');
+  assert.ok(loader, 'cmdLoadProjects is there');
+  const rest = code.replace(loader, '');
+  assert.doesNotMatch(rest, /\bfetch\(|\bapi\(|\bsetInterval\(|XMLHttpRequest|sendBeacon/);
+  // the loader makes exactly one read, and only while the map isn't loaded
+  assert.equal(loader.match(/\bapi\(/g).length, 1);
+  assert.equal(loader.split("api('/api/knowledge')").length - 1, 1);
+  assert.doesNotMatch(loader, /\bfetch\(|\bsetInterval\(|XMLHttpRequest|sendBeacon/);
+  assert.match(loader, /km\.lay/);
+  // it runs on focus only: not on typing, not while ranking or building the items
+  assert.ok(code.includes('cmd.input.oninput = cmdRender;'));
+  assert.doesNotMatch(fnBody(code, 'cmdRender'), /cmdLoadProjects/);
+  assert.doesNotMatch(fnBody(code, 'commandItems'), /cmdLoadProjects/);
+  assert.match(code, /cmd\.input\.onfocus = \(\) => \{ cmdLoadProjects\(\);/);
   // the one hand-off is the Knowledge search the page already has
   assert.match(code, /kmFind\(text\)/);
+});
+
+test('a message from the preview frame is checked for its source, then Ctrl K opens the bar before the Esc check', () => {
+  const at = js.indexOf("addEventListener('message'");
+  assert.ok(at > 0, 'the message listener');
+  const l = js.slice(at, js.indexOf('\n  });', at));
+  const src = l.indexOf('e.source !== frame.contentWindow'), cmdk = l.indexOf('e.data === PREVIEW_CMDK'), esc = l.indexOf('e.data !== PREVIEW_ESC');
+  assert.ok(src > 0 && src < cmdk && cmdk < esc);
+  assert.match(l.slice(cmdk, esc), /cmdOpen\(\)/);
 });
 
 test('each kind opens through the page\'s own action', () => {

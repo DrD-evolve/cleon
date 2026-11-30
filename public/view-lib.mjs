@@ -77,14 +77,15 @@ export function vttTurns(text) {
   return turns;
 }
 
-// The one message a Knowledge preview's HTML frame sends its page: Esc was pressed inside it. The page acts on it only
-// from that preview's own frame, and only by closing the preview.
+// The two messages a Knowledge preview's HTML frame sends its page: Esc was pressed inside it, or Ctrl K (Cmd K). The page
+// acts on them only from that preview's own frame: Esc closes the preview, Ctrl K focuses the command bar.
 export const PREVIEW_ESC = 'cleon:preview-esc';
-// Pure: an HTML file's text, as a Knowledge preview's frame shows it: a fixed script that sends PREVIEW_ESC on Esc,
-// then the file. It goes first, so nothing in the file can swallow it (an unclosed comment, <textarea>, <script> or
+export const PREVIEW_CMDK = 'cleon:preview-cmdk';
+// Pure: an HTML file's text, as a Knowledge preview's frame shows it: a fixed script that sends PREVIEW_ESC on Esc and
+// PREVIEW_CMDK on Ctrl K (Cmd K), then the file. It goes first, so nothing in the file can swallow it (an unclosed comment, <textarea>, <script> or
 // <plaintext>, a <meta> CSP) or get its keydown in ahead of it; it holds on to the parent before the file's scripts run.
 // A srcdoc document is never in quirks mode, so a doctype after it costs nothing.
-export const escFrameDoc = html => `<script>(function(p){addEventListener('keydown',function(e){if(e.key==='Escape')p.postMessage(${JSON.stringify(PREVIEW_ESC)},'*')},true)})(parent)</script>${html}`;
+export const escFrameDoc = html => `<script>(function(p){addEventListener('keydown',function(e){if(e.key==='Escape')p.postMessage(${JSON.stringify(PREVIEW_ESC)},'*');else if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();p.postMessage(${JSON.stringify(PREVIEW_CMDK)},'*')}},true)})(parent)</script>${html}`;
 // Pure: an HTML file's text, as the project page's Rendered view shows it in a sandboxed (allow-scripts, no same-origin)
 // frame: a CSP <meta> first, then the file. The policy gives the page nothing outside itself: no fetch, XHR, WebSocket or
 // beacon (connect-src 'none', so it reaches Cleon no more than anywhere else), no base URL, no form post, no frame, and only

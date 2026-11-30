@@ -125,3 +125,34 @@ test("the saved theme is applied by a script in each page's head, before the sty
   assert.deepEqual(run({ 'mc.theme': 'aurora', 'mc.motion': 'bogus' }), { theme: 'horizon' });
   assert.deepEqual(run('throws'), { theme: 'horizon' });
 });
+
+test('every (family, weight) a theme asks for has an @font-face, so nothing draws with a synthesised or nearest weight', async () => {
+  const fonts = await readFile(new URL('../public/fonts.css', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const shipped = new Set([...fonts.matchAll(/font-family: '([^']+)'; font-weight: (\d+)/g)].map(m => `${m[1]}|${m[2]}`));
+  assert.ok(shipped.size >= 13, 'read the @font-face lines');
+  // Weights written against a token: `font: <w> <size> var(--tok)` in the stylesheet, `<w> ...${PAL.font.<tok>}` on a canvas.
+  const asked = { ui: new Set([400, 700]), data: new Set([400, 700]), display: new Set([700]) };
+  // 400 and 700 for --ui and --data: the default and the default bold (b, strong, th, headings) of text in those families.
+  // --display gets 400 only if a rule writes it: nothing draws Saira or Orbitron at normal weight, and its only unwritten
+  // weight is the bold of the tile h1-h3 (700). So there is no Saira 400 or Orbitron 400 face.
+  // A bare `font-weight: <w>` rule (b, th, .count, labels) sits on --ui or --data text, never on a --display rule.
+  for (const m of css.matchAll(/font-weight:\s*(\d{3})/g)) { asked.ui.add(+m[1]); asked.data.add(+m[1]); }
+  for (const m of css.matchAll(/font:\s*(\d{3})\s[^;{}]*?var\(--(ui|data|display)\)/g)) asked[m[2]].add(+m[1]);
+  for (const m of app.matchAll(/(\d{3}) [^`'"]*?\$\{PAL\.font\.(ui|data|display)\}/g)) asked[m[2]].add(+m[1]);
+  assert.ok(asked.display.has(500) && asked.display.has(600), 'the scan found the display weights');
+  const first = (theme, tok, seen = 0) => {
+    const v = T[theme][tok];
+    const ref = v.match(/^var\((--[a-z]+)\)$/);
+    if (ref && seen < 4) return first(theme, ref[1], seen + 1);
+    return v.match(/^'([^']+)'/)[1];
+  };
+  for (const theme of ['horizon', 'neon']) for (const tok of ['ui', 'data', 'display']) {
+    const family = first(theme, `--${tok}`);
+    for (const w of asked[tok]) {
+      // Orbitron 600 is drawn with the 700 face on purpose (see the test above): Neon always loaded 500 and 700 only.
+      if (family === 'Orbitron' && w === 600) continue;
+      assert.ok(shipped.has(`${family}|${w}`), `${theme}: --${tok} is ${family}, which has no ${w} face`);
+    }
+  }
+});

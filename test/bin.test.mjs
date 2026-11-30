@@ -5,6 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from '../lib/bin.mjs';
+import { recorder } from '../lib/activity.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const run = (file, args, opts = {}) => new Promise(resolve => execFile(file, args, opts, (err, stdout, stderr) => resolve({ err, stdout, stderr })));
@@ -122,4 +123,26 @@ test('herdr, git, docker, ssh, powershell and taskkill are started through lib/b
     if (starts.some(s => !(f === 'lib/open.mjs' && /'server'/.test(s)) && !(f === 'lib/scan.mjs' && /^execFile\('taskkill'/.test(s)))) offenders.push(f);
   }
   assert.deepEqual(offenders, []);
+});
+
+// The same guard for the modules whose programs (gh, python, tasklist, typeperf, nvidia-smi, Git Bash's ps) a literal
+// name can't catch: resources, github, vscode and activity may not import node:child_process at all.
+test('resources, github, vscode and activity never import node:child_process', async () => {
+  const offenders = [];
+  for (const f of ['lib/resources.mjs', 'lib/github.mjs', 'lib/vscode.mjs', 'lib/activity.mjs']) {
+    const src = await readFile(join(ROOT, f), 'utf8');
+    if (/(from\s*|import\(\s*|require\(\s*)['"](node:)?child_process['"]/.test(src)) offenders.push(f);
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('a program started through bin.execFile is named in the Activity panel', { timeout: 15_000 }, async () => {
+  const since = recorder.rev;
+  const r = await run(process.execPath, ['-e', '0']);
+  assert.equal(r.err, null);
+  await new Promise(resolve => setImmediate(resolve));
+  const ev = recorder.since(since).find(e => e.kind === 'program' && e.what === 'node -e 0');
+  assert.ok(ev, 'no event named node -e 0');
+  assert.equal(ev.node, 'node');
+  assert.equal(ev.result, 'ok');
 });

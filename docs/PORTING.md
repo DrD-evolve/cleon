@@ -424,7 +424,7 @@ app. Nothing here needs a new environment variable, data source or dependency.
 
 | Change | Date |
 |---|---|
-| Initial checklist (through the Docker panel, `de05f82`) | 2026-11-01 |
+| Initial checklist (through the Docker panel) | 2026-11-01 |
 | Phase 2 done: machine settings moved to `.env` via `lib/config.mjs` | 2026-11-01 |
 | CI added (GitHub Actions); tests made independent of `.env` | 2026-11-01 |
 | Background task progress reads Claude Code's task output files | 2026-11-01 |
@@ -495,4 +495,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Fonts: four more latin faces (Inter 700, Saira 700, JetBrains Mono 500 and 700) from `@fontsource` 5.3.0, the release the other files came from (byte-identical there), so bold and `<b>`/`<th>` text draws with a real face; their licences are the OFL texts already in `LICENSES/`. `test/themes.test.mjs` fails if a theme asks for a (family, weight) with no `@font-face`. Nothing to install or configure | 2026-11-29 |
 | Theme: the tab icon follows the saved theme (`public/icon-horizon.png` for Horizon, `public/icon-192.png` for Neon), chosen by the inline head script every page carries (`index.html`, `view.html`, `project.html`, kept identical by `test/themes.test.mjs`); `scripts/make-icon.py` (standard-library Python, `python -I scripts/make-icon.py`) writes both PNGs and the desktop `.ico`. The same script listens for the browser `storage` event, so a theme or motion switch in one window reaches the others without a reload (`cleon:theme-changed` redraws the palette). Nothing to install or configure | 2026-11-29 |
 | The Resources panel's programs (`tasklist`, `typeperf`, `nvidia-smi`, `proc-stats.py`), GitHub's `gh`, VS Code and window raising (`raise-window.py`, Git Bash's `ps -W`) and Activity's own I/O reading (`proc-stats.py --io`) now start from the worker too: `lib/resources.mjs`, `lib/github.mjs`, `lib/vscode.mjs` and `lib/activity.mjs` import `execFile` from `lib/bin.mjs`. A second source guard in `test/bin.test.mjs` forbids `node:child_process` in those four modules, since their programs aren't literal names the first guard can catch. No new setting or dependency | 2026-11-30 |
-| Step detail reads `agents.implementer.executor`: a step Codex ran shows "—" with a reason, not the runner's Claude model; a row carries the date only | 2026-11-30 |
+| Step detail reads `agents.implementer.executor`: a step Codex ran shows "—" with a reason, not the runner's Claude model | 2026-11-30 |

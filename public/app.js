@@ -2999,12 +2999,13 @@ function kmInit() {
   addEventListener('focusin', e => { if (!e.target.closest?.('[data-panel="knowledge"]')) km.active = false; }, true);
   // Esc and Ctrl K inside an HTML preview's frame never reach this page: the frame says so with PREVIEW_ESC or
   // PREVIEW_CMDK (viewer.mjs). Only those exact messages from the open preview's own frame count. Ctrl K focuses the
-  // command bar, as on the page. Esc closes the preview, with focus back on its row so the next Esc goes on to the
-  // selection. An open drawer still goes first: that Esc closes it instead.
+  // command bar, as on the page, but only while focus is in that frame: the file's own scripts run there too, and could
+  // otherwise post it on a timer and pull focus away from whatever is being typed. Esc closes the preview, with focus
+  // back on its row so the next Esc goes on to the selection. An open drawer still goes first: that Esc closes it instead.
   addEventListener('message', e => {
     const frame = kp.pv && kpRow(kp.pv)?.querySelector('.kp-pv iframe');
     if (!frame || e.source !== frame.contentWindow) return;
-    if (e.data === PREVIEW_CMDK) { cmdOpen(); return; } // Ctrl K inside the frame: the bar, as on the page
+    if (e.data === PREVIEW_CMDK) { if (document.activeElement === frame) cmdOpen(); return; } // Ctrl K inside the frame
     if (e.data !== PREVIEW_ESC) return;
     if ($('#drawer')?.classList.contains('open')) { closeDrawer(); return; }
     const btn = kpRow(kp.pv).querySelector('.kp-row');

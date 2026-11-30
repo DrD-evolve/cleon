@@ -70,6 +70,8 @@ test('a message from the preview frame is checked for its source, then Ctrl K op
   const src = l.indexOf('e.source !== frame.contentWindow'), cmdk = l.indexOf('e.data === PREVIEW_CMDK'), esc = l.indexOf('e.data !== PREVIEW_ESC');
   assert.ok(src > 0 && src < cmdk && cmdk < esc);
   assert.match(l.slice(cmdk, esc), /cmdOpen\(\)/);
+  // only while focus is in that frame: the file's own script posting it on a timer can't pull focus away
+  assert.match(l.slice(cmdk, esc), /if \(document\.activeElement === frame\) cmdOpen\(\)/);
 });
 
 test('each kind opens through the page\'s own action', () => {

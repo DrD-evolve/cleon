@@ -2414,7 +2414,7 @@ function kmTextW(font, s) {
 function kmDrawLabels(taken) {
   const ctx = km.ctx, wOf = (font, parts) => parts.reduce((a, p) => a + kmTextW(font, p.t), 0);
   const reqs = km.labels.map(l => ({ ...l, w: wOf(l.font, l.parts), h: Math.ceil(l.size * 1.3),
-    alts: l.alts?.map(a => ({ ...a, w: wOf(a.font ?? l.font, a.parts), ...a.size && { h: Math.ceil(a.size * 1.3) } })) }));
+    alts: l.alts?.map(a => ({ ...a, w: wOf(a.font ?? l.font, a.parts ?? l.parts), ...a.size && { h: Math.ceil(a.size * 1.3) } })) }));
   km.labels = [];
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 3.5; ctx.strokeStyle = kmRgba(PAL.surface2, 0.9);
   for (const l of placeLabels(reqs, { width: km.W, height: km.H, taken })) {

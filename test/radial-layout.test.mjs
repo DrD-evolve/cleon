@@ -249,3 +249,14 @@ test('a hub\'s label spots all keep the label box clear of the hub\'s disc', () 
     }
   }
 });
+
+test('placeLabels: a size-only alt (no parts) keeps the label\'s parts and brings its own font and height', () => {
+  const parts = [{ t: 'ACME-name', c: '#fff' }];
+  const req = { pri: 0, parts, font: '700 16px x', w: 200, h: 21, anchors: [{ x: 10, y: 50, align: 'left', base: 'middle' }],
+    alts: [{ font: '700 13px x', w: 150, h: 17 }, { font: '700 11px x', w: 80, h: 15 }] };
+  const [p] = placeLabels([req], { width: 120, height: 100 });
+  assert.equal(p.font, '700 11px x');
+  assert.equal(p.h, 15);
+  assert.equal(p.w, 80);
+  assert.deepEqual(p.parts, parts);
+});

@@ -455,7 +455,7 @@ svg.flowchart.pipped { height: 144px; }
 .wk-needs { color: var(--attention); animation: blink 1.6s ease-in-out infinite; }
 /* Resources panel: stat tiles (meter + sparkline), Ollama line, process table */
 .res-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
-.res-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.res-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; }
 .res-tiles > .placeholder { grid-column: 1 / -1; }
 .res-tile { border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 3%, transparent); padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; --c: var(--accent); }
 .res-tile.high { --c: var(--working); } .res-tile.crit { --c: var(--danger); }
@@ -504,6 +504,31 @@ svg.flowchart.pipped { height: 144px; }
 }
 @container (min-width: 724px) { .res-machines[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (min-width: 968px) { .res-machines[data-n="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* A narrow panel stacks each table row as wrapped label/value pairs (the labels are stamped from the header row, see labelCells) instead of scrolling sideways.
+   The panel's body measures its own width: Resources' table is small, the others carry up to eight columns. */
+:is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-body, .act-body { container-type: inline-size; }
+@container (max-width: 260px) {
+  [data-panel="resources"] .res-procs table, [data-panel="resources"] .res-procs tbody { display: block; }
+  [data-panel="resources"] .res-procs thead { display: none; }
+  [data-panel="resources"] .res-procs tr { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+  [data-panel="resources"] .res-procs td { display: block; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; max-width: 100%; width: auto; }
+  [data-panel="resources"] .res-procs td.pname { flex: 1 0 100%; overflow: visible; text-overflow: clip; }
+  [data-panel="resources"] .res-procs td[data-h]:not([data-h=""])::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
+  [data-panel="resources"] .res-bar { left: 0; max-width: 100%; }
+}
+@container (max-width: 600px) {
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs table, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs tbody { display: block; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs thead { display: none; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs tr { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td { display: block; padding: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; max-width: 100%; width: auto; min-width: 0; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pname, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.pm-tl, :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td.us-barcell { flex: 1 0 100%; min-width: 0; width: auto; overflow: visible; text-overflow: clip; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs td[data-h]:not([data-h=""])::before { content: attr(data-h); color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
+  :is([data-panel="docker"], [data-panel="process"], [data-panel="usage"]) .res-procs tr.us-epic td { border-top: 0; padding-top: 0; }
+}
+/* The five panels' headers wrap, so the minimise and close buttons stay inside a narrow panel */
+:is([data-panel="resources"], [data-panel="docker"], [data-panel="process"], [data-panel="usage"], [data-panel="activity"]) h2 { flex-wrap: wrap; row-gap: 4px; }
+:is([data-panel="resources"], [data-panel="docker"], [data-panel="process"], [data-panel="usage"], [data-panel="activity"]) h2 :is(.views, .legend) { flex-wrap: wrap; min-width: 0; }
+#pm-week { max-width: 100%; }
 /* A machine's process table, folded away under its heading */
 .res-fold > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .1em; padding: 2px 0; user-select: none; }
 .res-fold > summary:hover { color: var(--text); }
@@ -603,9 +628,11 @@ svg.flowchart.pipped { height: 144px; }
 .pm-you-tile { --c: var(--attention); }
 .pm-head { color: var(--muted); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: .1em; display: flex; gap: 12px; align-items: center; margin-bottom: 4px; }
 .pm-legend { display: flex; gap: 6px; align-items: center; text-transform: none; letter-spacing: 0; font-size: var(--fs-10-5); }
+.pm-head, .pm-legend { flex-wrap: wrap; }
 .pm-legend i { display: inline-block; width: 10px; height: 8px; border-radius: var(--radius); margin-left: 6px; }
 .pm-week { display: grid; grid-template-columns: 56px 1fr 330px; gap: 8px; align-items: center; font-size: var(--fs-11); padding: 2px 0; }
 .pm-week:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+@container (max-width: 600px) { .pm-week { grid-template-columns: 56px minmax(0, 1fr); } .pm-week .pm-num { grid-column: 1 / -1; white-space: normal; } }
 .pm-wk { color: var(--muted); }
 .pm-num { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .res-procs td.pm-tl, .res-procs th.pm-tl { width: 32%; min-width: 120px; text-align: left; }
@@ -632,7 +659,7 @@ svg.flowchart.pipped { height: 144px; }
 .pm-insights b { color: var(--accent); font-weight: 600; }
 
 /* Project map */
-#us-tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+#us-tiles { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
 #us-tiles .res-sub { white-space: normal; }
 .us-track { width: 100%; }
 .us-track .pm-bar { height: 8px; }
@@ -640,7 +667,7 @@ svg.flowchart.pipped { height: 144px; }
 .res-procs tr.us-epic td { border-top: 1px solid var(--line); padding-top: 6px; color: var(--accent); }
 .us-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius); margin-right: 6px; vertical-align: 0; }
 .us-grew { color: var(--working); }
-.us-codex { border: 1px dashed var(--line); padding: 6px 8px; font-size: var(--fs-11); color: var(--muted); }
+.us-codex { border: 1px dashed var(--line); padding: 6px 8px; font-size: var(--fs-11); color: var(--muted); overflow-wrap: anywhere; }
 .us-codex b { color: var(--text); }
 .us-missing { color: var(--working); font-style: normal; } /* a peer left out of the Usage numbers */
 #herdr-ver { color: var(--working); border-color: var(--working); padding: 1px 6px; font-size: var(--fs-10); cursor: pointer; }
@@ -845,7 +872,7 @@ svg.flowchart.pipped { height: 144px; }
 
 /* Activity: what Cleon is checking, drawn live */
 .act-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; }
-.act-tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.act-tiles { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); }
 .act-tiles .res-sub { white-space: normal; }
 .act-main { flex: 1; min-height: 0; display: flex; gap: 10px; }
 .act-stage { position: relative; flex: 1; min-width: 0; min-height: 160px; }
@@ -871,8 +898,9 @@ svg.flowchart.pipped { height: 144px; }
 .act-tip .r-ok { color: var(--ok); } .act-tip .r-no { color: var(--working); } .act-tip .r-fail { color: var(--danger); } .act-tip .r-cached { color: var(--muted); }
 .r-fail .act-w em { color: var(--danger); }
 #act-pause.on { color: var(--working); border-color: var(--working); }
-[data-panel="activity"] h2 { white-space: nowrap; overflow: hidden; }
+[data-panel="activity"] h2 { white-space: normal; }
 @media (max-width: 800px) { .act-main { flex-direction: column; } .act-feed { width: auto; border-left: 0; padding-left: 0; max-height: 160px; } }
+@container (max-width: 800px) { .act-main { flex-direction: column; } .act-feed { width: auto; border-left: 0; padding-left: 0; max-height: 160px; } }
 
 /* Inbox tab (lib/scan.mjs): the scan's status, then flags by project. */
 .inbox-status { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 2px 2px; font-size: var(--fs-11); color: var(--text); }

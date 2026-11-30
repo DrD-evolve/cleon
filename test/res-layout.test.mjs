@@ -17,7 +17,7 @@ test('the Resources body is a size container, so the layout follows the panel an
 });
 
 test('tiles keep their 150px floor', () => {
-  assert.match(css, /\.res-tiles \{[^}]*minmax\(150px, 1fr\)/);
+  assert.match(css, /\.res-tiles \{[^}]*minmax\(min\(150px, 100%\), 1fr\)/);
 });
 
 test('each machine count goes side by side only once its blocks fit, never narrower than a block that holds a peer table', () => {

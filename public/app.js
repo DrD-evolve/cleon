@@ -3956,6 +3956,14 @@ function machineBlock({ name, sample: s, reason, hist, key }) {
     <div class="res-tiles">${resTiles(s, hist)}</div>${s.ollama != null ? `<div class="res-ollama">${ollamaLine(s)}</div>` : ''}
     <div class="res-procs">${procBox(key, s, RES_TOP, 'Processes')}</div></section>`;
 }
+// A narrow panel stacks each table row as label/value pairs (CSS); the labels come from the header row, stamped on each cell.
+function labelCells(root) {
+  root.querySelectorAll('table').forEach(t => {
+    const labels = [];
+    t.querySelectorAll('thead tr:first-child th').forEach(th => { for (let i = 0; i < (th.colSpan || 1); i++) labels.push(th.textContent.trim()); });
+    t.querySelectorAll('tbody tr').forEach(tr => { let i = 0; for (const td of tr.cells) { td.dataset.h = labels[i] ?? ''; i += td.colSpan || 1; } });
+  });
+}
 function renderResources() {
   const r = state.res;
   if (!r) return;
@@ -3971,6 +3979,7 @@ function renderResources() {
     try { localStorage.setItem('mc.resFolded', JSON.stringify([...resFolded])); } catch { /* not remembered */ }
   });
   document.querySelectorAll('#res-sort button').forEach(b => b.classList.toggle('on', b.dataset.k === resSort));
+  labelCells($('#res-machines'));
 }
 async function pollResources() {
   if (!isOpen('resources')) return;
@@ -4063,6 +4072,7 @@ function renderDocker() {
       <td title="${esc(i.lastUsed ? ago(i.lastUsed) : '')}">${i.lastUsed ? esc(when(i.lastUsed)) : '<span class="res-dim">not seen yet</span>'}</td>
       <td>${(why => `<button class="dk-btn dk-mark" data-k="${esc(imgKey(i))}" ${why || b ? 'disabled' : ''} title="${esc(why || (dk.marked.has(imgKey(i)) ? 'Unmark' : 'Mark for deletion'))}">${dk.marked.has(imgKey(i)) ? '✕ unmark' : 'delete'}</button>`)(i.containers ? 'A container uses this image; remove it first' : '')}</td></tr>`).join('')}</tbody></table>
     ${bar}<div class="res-note">Last used = the last container start Cleon saw (it watches while running; Docker doesn't keep this), or a container that still exists.</div>`;
+  labelCells($('#dk-body'));
 }
 async function pollDocker() {
   if (!isOpen('docker') || dk.batch) return; // rows hold still until a batch delete finishes
@@ -4669,6 +4679,7 @@ function renderMetrics() {
       <td>${hrs(t.seg.lead)}</td><td>${hrs(t.seg.agent)}</td><td>${hrs(t.seg.you)}</td><td class="res-dim">${t.seg.away ? hrs(t.seg.away) : ''}</td>
       <td title="Commits pushed after the PR opened (review and CI fixes; a rebase over-counts)">${t.rework}</td><td title="Lines added + deleted">${t.size}</td></tr>`).join('')}</tbody></table>
     <div class="res-note">Stage times come from when each run file was last written, plan-gate waits from worker transcripts, merges from ${esc(scmName())}. "Review → merge" includes CI. Grey is time a ticket waited while you were away: a gap of 3 h or more with no prompt or answer from you in any Claude session. It isn't counted as waiting on you.</div>`;
+  labelCells($('#pm-tickets'));
 }
 async function pollMetrics() {
   if (!isOpen('process')) return;
@@ -4785,6 +4796,7 @@ function renderUsage() {
     + u.peers.filter(p => !p.counted).map(p => ` <span class="us-missing">Not counted: ${esc(p.machine)}, ${esc(p.reason)}.</span>`).join('');
   $('#us-main').innerHTML = { tickets: usTickets, projects: usProjects, models: usModels, sessions: usSessions }[usView](u);
   bindJumps($('#us-main'));
+  labelCells($('#us-main'));
   $('#us-codex').innerHTML = `<b>Codex</b> · ${u.codex.found ? `${plural(u.codex.sessions, 'session log')} found in ~/.codex/sessions; reading them isn't built yet.`
     : 'not used here yet (no session logs in ~/.codex/sessions). Once Codex reviews start, their cost shows here beside Claude’s, per ticket.'}`;
   $('#us-note').textContent = `Dollars are Anthropic's list API prices applied to the tokens Claude Code records for every reply. What you actually pay depends on your plan, so this is an estimate, not a bill.${u.unpriced.length ? ` Not priced: ${u.unpriced.map(x => `${x.model} (${x.tokens.toLocaleString()} tokens)`).join(', ')}.` : ''}`;

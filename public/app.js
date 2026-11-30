@@ -2400,7 +2400,7 @@ function kmMark(shape, x, y, s, color, alpha) {
 
 // Labels: each frame asks for its labels, then placeLabels (radial-layout.mjs) keeps the ones that fit without
 // overlapping, the most important first. `parts` are runs of text in their own colours. `more` may add `own` (the mark
-// the label belongs to, which it may touch) and `alts` (shorter `parts` to try when the label fits nowhere).
+// the label belongs to, which it may touch) and `alts` (shorter `parts`, or a smaller `size` with its `font`, to try when the label fits nowhere).
 function kmLabel(pri, parts, size, weight, alpha, anchors, hit, more = {}) {
   size = Math.max(size, PAL.min);
   if (alpha > 0.04) km.labels.push({ pri, parts, size, font: `${weight} ${size}px ${PAL.font.ui}`, alpha, anchors, hit, ...more });
@@ -2412,8 +2412,9 @@ function kmTextW(font, s) {
   return w;
 }
 function kmDrawLabels(taken) {
-  const ctx = km.ctx, wOf = (l, parts) => parts.reduce((a, p) => a + kmTextW(l.font, p.t), 0);
-  const reqs = km.labels.map(l => ({ ...l, w: wOf(l, l.parts), h: Math.ceil(l.size * 1.3), alts: l.alts?.map(a => ({ ...a, w: wOf(l, a.parts) })) }));
+  const ctx = km.ctx, wOf = (font, parts) => parts.reduce((a, p) => a + kmTextW(font, p.t), 0);
+  const reqs = km.labels.map(l => ({ ...l, w: wOf(l.font, l.parts), h: Math.ceil(l.size * 1.3),
+    alts: l.alts?.map(a => ({ ...a, w: wOf(a.font ?? l.font, a.parts), ...a.size && { h: Math.ceil(a.size * 1.3) } })) }));
   km.labels = [];
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 3.5; ctx.strokeStyle = kmRgba(PAL.surface2, 0.9);
   for (const l of placeLabels(reqs, { width: km.W, height: km.H, taken })) {
@@ -2425,6 +2426,9 @@ function kmDrawLabels(taken) {
   }
   ctx.globalAlpha = 1;
 }
+// A project's lifted disc radius, from its on-screen radius r at `lift` 0 to 1: 1.6 times as big, but never past about a
+// third of the panel, however far the map is zoomed.
+const kmLiftR = (r, lift) => r + (Math.max(r, Math.min(r * 1.6, 0.3 * Math.min(km.W, km.H))) - r) * lift;
 const kmBeside = (x, y, off) => [{ x: x + off, y, align: 'left', base: 'middle' }, { x: x - off, y, align: 'right', base: 'middle' }];
 // A ring's name: its font and the box's size.
 function kmTagSize(text) {
@@ -2485,7 +2489,7 @@ const kmItemFont = () => `400 ${Math.max(11, PAL.min)}px ${PAL.font.ui}`;
 function kmFan(hi, k = km.cam.k) {
   const hub = km.lay.hubs[hi], font = kmItemFont(), key = `${hub.id}|${font}`;
   // The lifted hub and its two rings (kmDrawHubs: 1.6 times its size, then 3.5 and 5 px out), in 8 px steps.
-  const inner = Math.max(FAN.INNER, Math.ceil((Math.max(hub.r * k, 2.6) * 1.6 + 16) / 8) * 8);
+  const inner = Math.max(FAN.INNER, Math.ceil((kmLiftR(Math.max(hub.r * k, 2.6), 1) + 16) / 8) * 8);
   if (km.fan?.key !== key || km.fan.lay !== km.lay) {
     const seq = fanSeq(hub.items, i => km.lay.items[i].group, Object.keys(KM_GROUP));
     km.fan = { key, lay: km.lay, hi, seq, font, parts: [], moreText: `+${Math.max(0, seq.length - FAN.LIMIT)} more`, inner: null, res: null };
@@ -2508,7 +2512,7 @@ function kmRoom() {
   const to = km.anim?.to ?? km.cam, hub = km.lay.hubs[hi], { box } = kmFan(hi, to.k).res;
   if (!box) return;
   const px = (hub.x - to.x) * to.k + km.W / 2, py = (hub.y - to.y) * to.k + km.H / 2;
-  const ring = Math.max(hub.r * to.k, 2.6) * (1 + 0.6) + 14; // the lifted hub and its rings
+  const ring = kmLiftR(Math.max(hub.r * to.k, 2.6), 1) + 14; // the lifted hub and its rings
   const [dx, dy] = fanRoom({ x0: Math.min(box.x0, -ring), y0: Math.min(box.y0, -ring), x1: Math.max(box.x1, ring), y1: Math.max(box.y1, ring) }, px, py, km.W, km.H);
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
   kmFly({ x: to.x - dx / to.k, y: to.y - dy / to.k, k: to.k }, { push: !km.anim && !km.flew });
@@ -2686,7 +2690,7 @@ function kmDrawHubs(f, d, sub) {
     // The project forward (isSub) and its linked hubs (isLinked) keep their strength while everything else is muted.
     const isF = f?.hub === i, isS = sel === i, isRel = rel?.has(i), isSub = sub?.hub === i, isLinked = !!sub?.rel.has(i);
     const hover = 1 - 0.7 * d, m = isF || isRel ? 1 : isSub || isLinked ? hover + (1 - hover) * lift : Math.min(hover, sub?.mute ?? 1);
-    const up = isSub && lift > 0, rr = up ? r * (1 + 0.6 * lift) : r; // the lifted project is larger
+    const up = isSub && lift > 0, rr = up ? kmLiftR(r, lift) : r; // the lifted project is larger
     const state = pmapState(kmProject(h.t)), dirty = state === 'dirty', ring = up ? rr + 3.5 : dirty ? rr + ringGap(i) : rr;
     const act = kmRecency(h.newest), c = kmHue(h.sector), col = kmMix(c, PAL.ink, 0.25 * act);
     kmGlowAt(c, x, y, rr * 3.6, (0.25 + 0.6 * act) * m * (isF ? 1.4 : 1));
@@ -2717,10 +2721,15 @@ function kmDrawHubs(f, d, sub) {
     if (isF || isS || isRel || isSub || isLinked || h.labelled || rr >= 9 || k >= homeK * 2.5) {
       const lc = Math.log(1 + h.count) / Math.log(401), name = h.t.name, count = { t: ` ${h.count}`, c };
       const cut = n => ({ t: `${[...name].slice(0, n).join('')}…`, c: PAL.ink }), len = [...name].length;
-      const alts = [...len > 12 ? [{ parts: [cut(10), count] }] : [], ...len > 8 ? [{ parts: [cut(6)] }] : []];
+      const alts = up ? [] : [...len > 12 ? [{ parts: [cut(10), count] }] : [], ...len > 8 ? [{ parts: [cut(6)] }] : []];
+      // The project forward's name is never cut: it tries smaller sizes (never under PAL.min), then further out.
+      const off = (up ? ring + 5 : ring) + 4;
+      const weight = 700;
+      if (up) for (const size of new Set([13, 11].map(z => Math.max(z, PAL.min)))) alts.push({ size, font: `${weight} ${size}px ${PAL.font.ui}` });
       const strong = isF || isRel || isSub || isLinked; // the project forward has the largest name on the map
       kmLabel(isSub ? 0.05 : isF ? 0.2 : isS ? 0.3 : isRel || isLinked ? 0.7 : h.labelled ? 2 + h.rank * 0.01 : 5 + (1 - lc), [{ t: name, c: PAL.ink }, count],
-        up ? 16 : 10.5, up ? 700 : 600, strong ? 1 : Math.max(m, isS ? 1 : 0) * (sub?.label ?? 1), aroundSpots(x, y, h.ang, (up ? ring + 5 : ring) + 4), { type: 'hub', i }, { own: `hub${i}`, alts });
+        up ? 16 : 10.5, up ? 700 : 600, strong ? 1 : Math.max(m, isS ? 1 : 0) * (sub?.label ?? 1),
+        up ? [off, off * 1.6, off * 2.2].flatMap(o => aroundSpots(x, y, h.ang, o)) : aroundSpots(x, y, h.ang, off), { type: 'hub', i }, { own: `hub${i}`, alts });
     }
   });
   // MC_ROOT's CLAUDE.md, at the centre.

@@ -158,9 +158,13 @@ test("a theme or motion switch made in another window is applied here by the sto
   store['mc.theme'] = 'neon'; w.fire('mc.theme');
   assert.deepEqual({ ...w.root.dataset }, { theme: 'neon' }); assert.equal(w.icon.href, '/icon-192.png');
   assert.deepEqual(w.events, ['cleon:theme-changed']);
-  // Motion only: the dataset follows, no redraw is announced. Clearing it (removeItem) takes it off again.
+  // Motion only: the dataset follows, no redraw is announced, and the icon is left alone (on / it is the live drawn one,
+  // which nothing would draw again). Clearing it (removeItem) takes it off again.
+  w.icon.href = 'data:image/png;base64,live';
   store['mc.motion'] = 'calm'; w.fire('mc.motion');
   assert.deepEqual({ ...w.root.dataset }, { theme: 'neon', motion: 'calm' }); assert.equal(w.events.length, 1);
+  assert.equal(w.icon.href, 'data:image/png;base64,live', 'a motion switch keeps the live icon');
+  w.icon.href = '/icon-192.png';
   delete store['mc.motion']; w.fire('mc.motion');
   assert.deepEqual({ ...w.root.dataset }, { theme: 'neon' }); assert.equal(w.events.length, 1);
   // The same theme written again, or another key: nothing to announce, and another key is not even read.

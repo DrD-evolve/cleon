@@ -10,7 +10,8 @@
     // The ＋ Panels menu writes mc.theme and mc.motion (app.js). Horizon unless the saved theme is neon; motion follows the system unless full or calm.
     // The tab icon follows the theme too: Horizon's eye or Neon's. On / app.js then draws the live one over it.
     // A switch made in another window arrives as a storage event: apply again, and when the theme changed tell the page
-    // (cleon:theme-changed) so its colours, canvases and live icon are drawn again. A motion switch needs no redraw.
+    // (cleon:theme-changed) so its colours, canvases and live icon are drawn again. A motion switch needs no redraw, and leaves
+    // the icon alone: on / it is the live one, which nothing would draw again over the static one.
     (function () {
       function apply() {
         var root = document.documentElement, was = root.dataset.theme, theme = 'horizon', motion = null;
@@ -18,7 +19,7 @@
         root.dataset.theme = theme;
         if (motion === 'full' || motion === 'calm') root.dataset.motion = motion; else delete root.dataset.motion;
         var icon = document.getElementById('favicon');
-        if (icon) icon.href = theme === 'neon' ? '/icon-192.png' : '/icon-horizon.png';
+        if (icon && was !== theme) icon.href = theme === 'neon' ? '/icon-192.png' : '/icon-horizon.png';
         if (was && was !== theme) document.dispatchEvent(new Event('cleon:theme-changed'));
       }
       apply();

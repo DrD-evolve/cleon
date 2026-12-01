@@ -43,7 +43,7 @@ import { scmSummary, scmName, prChecks, prNumber } from './lib/scm.mjs';
 import { processMetrics, processInputs } from './lib/metrics.mjs';
 import { scanUsage, usageInput, usageReport, codexStatus } from './lib/usage.mjs';
 import { runScan, runClaude, stopScans, readState, writeState, filingsIn, inboxView, ingestCommand, projectId, parseHours, slotOf, nextScan,
-  scanUsageFiles, usd as scanUsd, localDate } from './lib/scan.mjs';
+  scanUsageFiles, usd as scanUsd, localDate, scanEnv } from './lib/scan.mjs';
 import { SCAN_ON, SCAN_HOURS_SRC, SCAN_MODEL, SCAN_BUDGET, MATCH_ON } from './lib/config.mjs';
 import { TODAY_ON, TODAY_HOUR_SRC, TODAY_DAY_SRC, TODAY_READ_SRC, TODAY_MODEL, TODAY_BUDGET_SRC } from './lib/config.mjs';
 import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
@@ -308,7 +308,7 @@ function startScan() {
     const filings = Object.fromEntries(await Promise.all(projects.map(async p => [p.path, await filingsCached(p.path)])));
     const asked = toCheck(await waitingState(), Date.now());
     const { state: next, answers } = await runScan({ state: await inboxState(), projects, filings, waiting: asked, model: SCAN_MODEL, budget: SCAN_BUDGET,
-      run: (args, input) => runClaude(args, input, { env: cleanEnv(process.env) }) });
+      run: (args, input) => runClaude(args, input, { env: scanEnv(cleanEnv(process.env)) }) });
     // Dismissed while it ran: kept.
     for (const [id, m] of Object.entries(next.meetings)) if (inbox.meetings[id]?.dismissed) m.dismissed = true;
     inbox = { ...next, lastSlot: inbox.lastSlot };
@@ -519,7 +519,7 @@ const PORT = Number(process.env.MC_PORT ?? 4317);
 // The planner's cwd, one per port so two servers never share (or delete) each other's Claude project folder, and that
 // folder as the child sees it: CLAUDE_CONFIG_DIR is read from the child's environment, which leaves out what .env set.
 const plannerPlace = () => {
-  const cwd = join(tmpdir(), `cleon-today-${PORT}`), env = cleanEnv(process.env), opts = { home: homedir(), configDir: env.CLAUDE_CONFIG_DIR };
+  const cwd = join(tmpdir(), `cleon-today-${PORT}`), env = scanEnv(cleanEnv(process.env)), opts = { home: homedir(), configDir: env.CLAUDE_CONFIG_DIR };
   return { cwd, env, opts, readDir: plannerReadDir({ cwd, ...opts }) };
 };
 // Close sessions (lib/close.mjs): this machine only, never in FORWARDED. The reopen list is per Cleon port.

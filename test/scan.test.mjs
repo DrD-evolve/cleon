@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import {
-  SCAN_TOOLS, M365_ONLY, scanArgs, scanWindow, probeDue, scanPrompt, toEpoch, checkScan, readEnvelope, usageTuples, usd, isFiling, filingsIn,
+  SCAN_TOOLS, SCAN_ENV, scanEnv, M365_ONLY, scanArgs, scanWindow, probeDue, scanPrompt, toEpoch, checkScan, readEnvelope, usageTuples, usd, isFiling, filingsIn,
   targetFolder, fileSubject, mergeScan, runScan, parseHours, slotOf, nextScan, inboxView, ingestCommand, scanUsageFiles, localDate, blankState,
 } from '../lib/scan.mjs';
 import { usageReport } from '../lib/usage.mjs';
@@ -38,6 +38,14 @@ test('scanArgs: read-only by construction — only ToolSearch built in, only Mic
   assert.throws(() => scanArgs({ model: 'sonnet --dangerously-skip-permissions' }), /not a model name/);
   assert.throws(() => scanArgs({ budget: 0 }), /not a budget/);
   assert.throws(() => scanArgs({ budget: NaN }), /not a budget/);
+});
+
+test('scanEnv: the run waits for the connector, and the environment passed in is left alone', () => {
+  assert.deepEqual(SCAN_ENV, { MCP_CONNECTION_NONBLOCKING: 'false' });
+  assert.ok(Object.isFrozen(SCAN_ENV));
+  const env = { A: '1', MCP_CONNECTION_NONBLOCKING: 'true' };
+  assert.deepEqual(scanEnv(env), { A: '1', MCP_CONNECTION_NONBLOCKING: 'false' });
+  assert.deepEqual(env, { A: '1', MCP_CONNECTION_NONBLOCKING: 'true' });
 });
 
 test('scanWindow: 7 days the first time, then since the last good scan less 6 hours, never more than 30 days', () => {

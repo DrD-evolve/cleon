@@ -1165,6 +1165,11 @@ main.backdrop [data-panel="knowledge"] #km-legend em { display: none; } /* the m
 .tone-ready { --c: var(--accent); }
 .tone-opportunity { --c: var(--ok); border-style: dashed; }
 .tone-custom { --c: var(--text); }
+/* a week outcome: the accent (both themes set it), a heavy left edge to tell it from a ticket; done is struck through and dimmed */
+.tone-outcome { --c: var(--accent); border-left-width: 4px; }
+.tdy-blk.done { opacity: .6; }
+.tdy-blk.done .tdy-t { text-decoration: line-through; }
+.tdy-blk.done .tdy-flag { color: var(--ok); }
 .tdy-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
 .tdy-add input { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 6px; }
 .tdy-add input[type=number] { width: 4.5em; }
@@ -1179,6 +1184,8 @@ main.backdrop [data-panel="knowledge"] #km-legend em { display: none; } /* the m
 .tdy-wk-from { flex: 1 0 100%; gap: 4px 14px; }
 .tdy-wk-lab { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--text); min-width: 0; }
 .tdy-wk-t { overflow-wrap: anywhere; }
+.tdy-wk-days, .tdy-wk-note { color: var(--muted); }
+.tdy-wk-note { flex: 1 0 100%; }
 .tdy-wk-row.done .tdy-wk-t { text-decoration: line-through; color: var(--muted); }
 .tdy-wk-row.offered .tdy-wk-t { color: var(--text); }
 .tdy-wk-text { flex: 1 1 14em; min-width: 8em; }

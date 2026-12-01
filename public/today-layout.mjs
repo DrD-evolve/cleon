@@ -21,7 +21,8 @@ const todays = (plan, now) => (plan && plan.day === localDay(now) ? plan : null)
 
 // Pure: the day, laid out. `hours`: { start, end } minutes after midnight (used when the plan has none, and for the empty day).
 // `open`: a Set of item ids the page still sees open, or null when it doesn't know (nothing is then flagged late).
-export function dayLayout({ plan, hours, axis = 'across', size, now, open = null }) {
+// `done`: a Set of outcome item ids ("outcome:<id>") the week has ticked: such a box is drawn done and is never late.
+export function dayLayout({ plan, hours, axis = 'across', size, now, open = null, done = null }) {
   const day = localDay(now), mine = todays(plan, now);
   const start = atMinute(day, hours.start), end = atMinute(day, hours.end);
   const span = Math.max(1, end - start), px = Number.isFinite(size) && size > 0 ? size : 0;
@@ -37,14 +38,14 @@ export function dayLayout({ plan, hours, axis = 'across', size, now, open = null
   if (now >= start && now < end) out.now = { at: now, pos: at(now) };
   if (!mine) return out;
 
-  const byId = new Map([...(mine.items ?? []), ...(mine.opportunities ?? [])].map(i => [i.id, i]));
+  const byId = new Map([...(mine.items ?? []), ...(mine.opportunities ?? []), ...(mine.outcomes ?? [])].map(i => [i.id, i]));
   const raw = [];
   for (const m of mine.meetings ?? []) raw.push({ id: null, boxId: null, tone: 'meeting', itemId: null, title: m.subject ?? '', start: m.start, end: m.end, tentative: m.tentative === true });
   for (const b of mine.boxes ?? []) {
     const it = b.itemId ? byId.get(b.itemId) : null;
-    const tone = !b.itemId ? (b.title ? 'custom' : 'empty') : b.kind === 'opportunity' ? 'opportunity' : it?.kind === 'due' ? 'due' : 'ready';
+    const tone = !b.itemId ? (b.title ? 'custom' : 'empty') : b.kind === 'outcome' ? 'outcome' : b.kind === 'opportunity' ? 'opportunity' : it?.kind === 'due' ? 'due' : 'ready';
     raw.push({ id: b.id, boxId: b.id, tone, itemId: b.itemId ?? null, title: it?.title ?? (b.itemId ? null : b.title ?? null), start: b.start, end: b.end, tentative: false,
-      work: b.kind === 'work' && Boolean(b.itemId) });
+      work: (b.kind === 'work' || b.kind === 'outcome') && Boolean(b.itemId), done: b.kind === 'outcome' && Boolean(done?.has(b.itemId)) });
   }
   const live = [];
   for (const r of raw) {
@@ -67,7 +68,7 @@ export function dayLayout({ plan, hours, axis = 'across', size, now, open = null
     const len = Math.max(MIN_LEN, at(b.ce) - at(b.cs)), pos = Math.max(0, Math.min(at(b.cs), Math.max(0, px - len)));
     out.items.push({ id: b.id, boxId: b.boxId, tone: b.tone, itemId: b.itemId, title: b.title, start: b.cs, end: b.ce, boxStart: b.start, boxEnd: b.end, pos, len,
       lane: b.lane, lanes: b.lanes, tentative: b.tentative, clipStart: b.clipStart, clipEnd: b.clipEnd,
-      past: b.ce <= now, late: b.work && open && b.end <= now && open.has(b.itemId) ? now - b.end : null });
+      past: b.ce <= now, done: Boolean(b.done), late: b.work && !b.done && open && b.end <= now && open.has(b.itemId) ? now - b.end : null });
   }
   out.items.sort((a, b) => a.start - b.start || (a.tone === 'meeting' ? 0 : 1) - (b.tone === 'meeting' ? 0 : 1));
   return out;
@@ -111,13 +112,13 @@ export const limitsChanged = (plan, focus) => Boolean(plan?.limits) && limitsKey
 // so the counts do not drop to 0 after a Replan; once they change, only the rail is counted, until the next Replan.
 export function unplaced(plan, focus, now = Date.now()) {
   const none = { project: 0, state: 0, age: 0 };
-  if (!plan) return { work: [], opportunities: [], hidden: 0, why: none };
+  if (!plan) return { work: [], opportunities: [], outcomes: [], hidden: 0, why: none };
   const used = new Set((plan.boxes ?? []).map(b => b.itemId).filter(Boolean));
-  const free = list => (list ?? []).filter(i => !used.has(i.id)), shown = i => !hiddenBy(i, focus, now);
-  const work = free(plan.items), opps = free(plan.opportunities), why = { ...none };
-  for (const i of [...work, ...opps]) { const r = hiddenBy(i, focus, now); if (r) why[r]++; }
+  const free = list => (list ?? []).filter(i => !used.has(i.id)), hb = i => (i.source === 'outcome' && i.project == null ? null : hiddenBy(i, focus, now)), shown = i => !hb(i); // a week outcome with no project is not project work: the focus keeps it
+  const work = free(plan.items), opps = free(plan.opportunities), outs = free(plan.outcomes), why = { ...none };
+  for (const i of [...work, ...opps, ...outs]) { const r = hb(i); if (r) why[r]++; }
   if (plan.hidden && plan.limits && !limitsChanged(plan, focus)) for (const r of Object.keys(none)) why[r] += Number.isInteger(plan.hidden[r]) && plan.hidden[r] > 0 ? plan.hidden[r] : 0;
-  return { work: work.filter(shown), opportunities: opps.filter(shown), hidden: why.project + why.state + why.age, why };
+  return { work: work.filter(shown), opportunities: opps.filter(shown), outcomes: outs.filter(shown), hidden: why.project + why.state + why.age, why };
 }
 
 const workBoxes = plan => (plan?.boxes ?? []).filter(b => (b.kind === 'work' && b.itemId) || (b.kind === 'task' && !b.itemId && b.title));

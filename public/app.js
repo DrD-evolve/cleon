@@ -1537,13 +1537,16 @@ const tMin = (a, b) => Math.round((b - a) / 60e3);
 function todayOpen() {
   if (!state.linear && !state.github) return null;
   const s = new Set();
+  for (const o of td.week?.outcomes ?? []) if (!o.done) s.add(`outcome:${o.id}`); // an outcome is open until it is ticked
   for (const i of state.linear?.issues ?? []) if (!['completed', 'canceled'].includes(i.state?.type)) s.add(`linear:${i.identifier}`);
   for (const p of [...(state.github?.reviewRequests ?? []), ...(state.github?.myPrs ?? [])]) s.add(`pr:${p.url}`);
   return s;
 }
-const todaySource = s => (s === 'linear' ? 'Linear' : s === 'pr' ? 'Pull request' : String(s ?? '').startsWith('claude:') ? 'Claude suggestion'
+// The outcome item ids (outcome:<id>) the week has ticked: their boxes are drawn done and are never late.
+const todayDone = () => new Set((td.week?.outcomes ?? []).filter(o => o.done).map(o => `outcome:${o.id}`));
+const todaySource = s => (s === 'outcome' ? 'Week outcome' : s === 'linear' ? 'Linear' : s === 'pr' ? 'Pull request' : String(s ?? '').startsWith('claude:') ? 'Claude suggestion'
   : String(s ?? '').startsWith('rule:') ? `Rule: ${String(s).slice(5).replace(/-/g, ' ')}` : String(s ?? ''));
-const todayItems = plan => new Map([...(plan?.items ?? []), ...(plan?.opportunities ?? [])].map(i => [i.id, i]));
+const todayItems = plan => new Map([...(plan?.items ?? []), ...(plan?.opportunities ?? []), ...(plan?.outcomes ?? [])].map(i => [i.id, i]));
 function todayItemSub(it) {
   if (!it) return '';
   if (it.detail) return it.detail;
@@ -1613,6 +1616,9 @@ function weekStrip() {
     lab.append(cb, tEl('span', 'tdy-wk-t', o.text));
     row.append(lab);
     if (o.project) row.append(tEl('span', 'tdy-chip', o.project));
+    const days = (o.days ?? []).map(d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' }));
+    if (days.length) row.append(tEl('span', 'tdy-wk-days', `boxed ${days.join(' · ')}`, { title: 'The days the planner or you gave this outcome a box' }));
+    if (o.project && !o.done && !inFocus(o.project, todayFocusSet())) row.append(tEl('span', 'tdy-wk-days', 'your focus hides this project: not sent to the planner'));
     const edit = todayButton('', 'Edit', () => { wk.edit = { id: o.id, text: o.text, project: o.project ?? '' }; renderToday(true); }, { 'data-k': `wk-edit:${o.id}` });
     const rm = todayButton('', 'Remove', () => weekPost('remove', { id: o.id }, 'remove the outcome'), { 'data-k': `wk-rm:${o.id}` });
     edit.disabled = rm.disabled = going;
@@ -1626,6 +1632,7 @@ function weekStrip() {
     for (const b of form.querySelectorAll('button')) b.disabled = going;
     box.append(form);
   }
+  box.append(tEl('span', 'tdy-wk-note', 'Outcome text and its project name are sent to the planner.'));
   if (w.offered.length) {
     const from = tEl('span', 'tdy-wk-from');
     from.append(tEl('span', 'tdy-wk-sub', 'From last week'));
@@ -1717,7 +1724,7 @@ function todayStats(l, plan) {
   const u = unplaced(plan, todayFocusSet());
   const meet = l.items.filter(i => i.tone === 'meeting').reduce((n, i) => n + tMin(i.start, i.end), 0);
   const boxed = l.items.filter(i => i.tone !== 'meeting' && (i.itemId || i.tone === 'custom')).reduce((n, i) => n + tMin(i.start, i.end), 0);
-  return [[tDur(meet), 'meetings'], [tDur(boxed), 'boxed'], [(plan?.items ?? []).filter(i => i.kind === 'due').length, 'due'], [u.work.length + u.opportunities.length, "didn't fit"]]
+  return [[tDur(meet), 'meetings'], [tDur(boxed), 'boxed'], [(plan?.items ?? []).filter(i => i.kind === 'due').length, 'due'], [u.work.length + u.opportunities.length + u.outcomes.length, "didn't fit"]]
     .map(([n, label]) => { const s = tEl('span', 'tdy-stat'); s.append(tEl('b', null, String(n)), label); return s; });
 }
 function todayHead(t, l, plan, ribbon) {
@@ -1741,7 +1748,7 @@ function todayHead(t, l, plan, ribbon) {
   const acts = tEl('span', 'tdy-acts');
   acts.append(todayButton(td.pick ? 'armed' : '', todayLimited() ? 'Focus…' : 'Focus on…', todayTogglePick, { title: 'Choose the projects, the age limit and the Linear states the Today view offers work from', 'data-k': 'pick', 'aria-expanded': String(td.pick) }));
   acts.append(todayReplanButton());
-  if (ribbon) acts.append(todayButton('', `Didn't fit ${(u => u.work.length + u.opportunities.length)(unplaced(plan, todayFocusSet()))}`, () => commandPanel('today'), { title: 'Open the Today panel: what did not fit, and Put at', 'data-k': 'fit' }));
+  if (ribbon) acts.append(todayButton('', `Didn't fit ${(u => u.work.length + u.opportunities.length + u.outcomes.length)(unplaced(plan, todayFocusSet()))}`, () => commandPanel('today'), { title: 'Open the Today panel: what did not fit, and Put at', 'data-k': 'fit' }));
   acts.append(todayButton('', todayAxis === 'across' ? 'Down' : 'Across', () => setTodayAxis(todayAxis === 'across' ? 'down' : 'across'),
     { title: todayAxis === 'across' ? 'Show the day down the Today panel' : 'Show the day across a ribbon under the header', 'data-k': 'axis' }));
   head.append(acts);
@@ -1807,11 +1814,12 @@ function todayLimits(going) {
 }
 function todayBlock(i, focus) {
   const box = i.tone !== 'meeting', mine = box && i.boxId === td.sel;
-  const e = tEl(box ? 'button' : 'div', `tdy-blk tone-${i.tone}${i.tentative ? ' tent' : ''}${i.past ? ' past' : ''}${mine ? ' sel' : ''}${focus?.box.id === i.boxId && box ? ' live' : ''}`);
+  const e = tEl(box ? 'button' : 'div', `tdy-blk tone-${i.tone}${i.tentative ? ' tent' : ''}${i.past ? ' past' : ''}${i.done ? ' done' : ''}${mine ? ' sel' : ''}${focus?.box.id === i.boxId && box ? ' live' : ''}`);
   if (box) { e.type = 'button'; e.setAttribute('aria-pressed', String(mine)); e.dataset.k = `box:${i.boxId}`; e.onclick = () => todaySelect(i.boxId); }
   e.style.setProperty('--p', i.pos); e.style.setProperty('--l', i.len); e.style.setProperty('--lane', i.lane); e.style.setProperty('--lanes', i.lanes);
   e.append(tEl('span', 'tdy-t', i.title ?? `Open box · ${tDur(tMin(i.start, i.end))}`));
   if (i.late != null) e.append(tEl('span', 'tdy-flag', `${Math.max(1, Math.round(i.late / 60e3))}m past end`));
+  if (i.done) e.append(tEl('span', 'tdy-flag', 'done'));
   e.title = `${hm(i.start)}–${hm(i.end)}${i.tentative ? ' · tentative' : ''}${i.title ? ` · ${i.title}` : ''}`;
   if (box && !i.clipEnd) e.append(tEl('span', 'tdy-grip', null, { 'aria-hidden': 'true' })); // the end edge: drag it to resize
   return e;
@@ -1893,7 +1901,7 @@ function todayRail(plan) {
     rail.append(tEl('div', 'tdy-gh', label));
     if (!list.length) rail.append(tEl('div', 'tdy-hint', 'Everything here is on the plan.'));
     for (const it of list) {
-      const row = tEl('div', `tdy-item tone-${it.kind === 'due' ? 'due' : it.kind === 'ready' ? 'ready' : 'opportunity'}`), txt = tEl('div', 'tdy-itext');
+      const row = tEl('div', `tdy-item tone-${it.source === 'outcome' ? 'outcome' : it.kind === 'due' ? 'due' : it.kind === 'ready' ? 'ready' : 'opportunity'}`), txt = tEl('div', 'tdy-itext');
       row.dataset.item = it.id;
       txt.append(tEl('div', 'tdy-src', todaySource(it.source)), tEl('div', 'tdy-it', it.title), tEl('div', 'tdy-is', todayItemSub(it)));
       const put = todayButton('put', box ? `Put at ${hm(box.start)}` : 'Put here', () => todayPost('/api/today/put', { box: box.id, item: it.id }, 'put it there'),
@@ -1905,6 +1913,7 @@ function todayRail(plan) {
   };
   group('Coming due & ready', u.work);
   group('Opportunities', u.opportunities);
+  if (plan?.outcomes?.length) group('Week outcomes', u.outcomes);
   return rail;
 }
 function todayNotes(plan) {
@@ -1920,8 +1929,8 @@ function todayNotes(plan) {
 
 function drawTodayRibbon(force) {
   const ribbon = $('#today-ribbon'), t = state.today, plan = t.plan;
-  const w = Math.max(680, ribbon.clientWidth - 52), l = dayLayout({ plan, hours: todayHours(), axis: 'across', size: w, now: Date.now(), open: todayOpen() });
-  const key = JSON.stringify([w, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.past, i.late == null ? null : Math.round(i.late / 6e4)]),
+  const w = Math.max(680, ribbon.clientWidth - 52), l = dayLayout({ plan, hours: todayHours(), axis: 'across', size: w, now: Date.now(), open: todayOpen(), done: todayDone() });
+  const key = JSON.stringify([w, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.past, i.done, i.late == null ? null : Math.round(i.late / 6e4)]),
     td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), td.pick, td.avail, td.availStates, t.focus, weekKey()]);
   if (!force && key === td.keys.ribbon) return moveNow(ribbon, l);
   td.keys.ribbon = key;
@@ -1937,15 +1946,15 @@ function drawTodayPanel(force) {
   if (!t.on) return set('off', tEl('div', 'placeholder', "The Today view is off. Turn it on with MC_TODAY=1 in Cleon's .env, then restart the server."));
   const plan = t.plan, down = todayAxis === 'down', hours = todayHours(), n = (hours.end - hours.start) / 60;
   const perHour = Math.max(TODAY_HOUR_PX[0], Math.min(TODAY_HOUR_PX[1], Math.floor((host.clientHeight - 130) / n))), size = perHour * n;
-  const l = dayLayout({ plan, hours, axis: todayAxis, size, now: Date.now(), open: todayOpen() });
-  const key = JSON.stringify([down, size, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.lanes, i.past, i.late == null ? null : Math.round(i.late / 6e4)]),
+  const l = dayLayout({ plan, hours, axis: todayAxis, size, now: Date.now(), open: todayOpen(), done: todayDone() });
+  const key = JSON.stringify([down, size, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.lanes, i.past, i.done, i.late == null ? null : Math.round(i.late / 6e4)]),
     td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), plan?.dropped?.length, td.pick, td.avail, td.availStates, t.focus, weekKey()]);
   if (!force && key === td.keys.panel) return moveNow(host, l);
   td.keys.panel = key;
   const main = tEl('div', `tdy-main${down ? ' has-line' : ''}`), side = tEl('div', 'tdy-side');
   if (down) { const sc = tEl('div', 'tdy-scroll-v'); sc.append(todayTrack(l, 'down', size)); main.append(sc); }
   const detail = todayDetail(plan, l, false);
-  side.append(...[detail].filter(Boolean), ...(plan && !l.stale ? [todayAddForm()] : []), todayRail(plan || { items: [], opportunities: [], boxes: [] }), todayNotes(plan));
+  side.append(...[detail].filter(Boolean), ...(plan && !l.stale ? [todayAddForm()] : []), todayRail(plan || { items: [], opportunities: [], outcomes: [], boxes: [] }), todayNotes(plan));
   main.append(side);
   // One Week strip on screen: in the Across form the ribbon holds it, so the panel (opened from the ribbon) doesn't draw a second.
   host.replaceChildren(todayHead(t, l, plan, false), ...[ribbonShown() ? null : weekStrip(), todayBands(l)].filter(Boolean), main);

@@ -148,7 +148,7 @@ test('unplaced: items and opportunities not in any box, in plan order', () => {
   const u = unplaced(p);
   assert.deepEqual(u.work.map(i => i.id), ['linear:ACME-2']);
   assert.deepEqual(u.opportunities.map(i => i.id), ['rule:x:1']);
-  assert.deepEqual(unplaced(null), { work: [], opportunities: [], hidden: 0, why: { project: 0, state: 0, age: 0 } });
+  assert.deepEqual(unplaced(null), { work: [], opportunities: [], outcomes: [], hidden: 0, why: { project: 0, state: 0, age: 0 } });
   assert.equal(u.hidden, 0, 'no focus hides nothing');
 });
 
@@ -357,4 +357,17 @@ test("unplaced: while the limits are the run's own, what they left out of the ru
   assert.equal(limitsChanged(p, { projects: [], age: null, states: [] }), true, 'clearing every limit is a change');
   assert.equal(limitsChanged(plan({}), { age: 3 }), false, 'a plan with no saved limits is never "changed"');
   assert.deepEqual(unplaced({ ...p, hidden: { project: -1, state: 'x', age: 1.5 } }, p.limits, at(11)).why, { project: 0, state: 0, age: 0 }, 'only whole counts are added');
+});
+
+test('an outcome box is its own tone; once the week ticks it, it is done and never late, else past its end it is late', () => {
+  const outs = [{ id: 'outcome:x1', source: 'outcome', title: 'Ship it', project: null }];
+  const p = plan({ outcomes: outs, boxes: [box('b1', at(8), at(9), 'outcome:x1', 'outcome')] });
+  const late = L(p, { open: new Set(['outcome:x1']) }).items[0];
+  assert.deepEqual([late.tone, late.title, late.done, late.late], ['outcome', 'Ship it', false, 2 * 3600e3]);
+  const done = L(p, { open: new Set(), done: new Set(['outcome:x1']) }).items[0];
+  assert.deepEqual([done.done, done.late], [true, null]);
+  assert.equal(L(p, { open: new Set(['outcome:x1']), done: new Set(['outcome:x1']) }).items[0].late, null);
+  const u = unplaced(plan({ outcomes: outs, boxes: [] }), { projects: ['ACME-App'], age: null, states: [] });
+  assert.deepEqual(u.outcomes.map(o => o.id), ['outcome:x1'], 'with no project it is kept under a focus');
+  assert.deepEqual(unplaced(p, null).outcomes, []);
 });

@@ -27,11 +27,14 @@ const post = (act, body, origin = base) => fetch(`${base}/api/week/${act}`, { me
 const view = async () => (await fetch(`${base}/api/week`)).json();
 const bytes = () => readFile(FILE, 'utf8');
 const mine = async () => (await readWeek(FILE)).weeks[weekOf(Date.now())].outcomes;
+const LAST = (() => { const d = new Date(`${weekOf(Date.now())}T12:00:00`); d.setDate(d.getDate() - 7); return weekOf(d.getTime()); })();
 
 // First, while the server has not read the file yet: requests that arrive together share that read.
 test('two adds at once on a fresh server are both kept, in the page and in the file', async () => {
   const outcome = (id, text) => ({ id, text, project: null, done: null, added: 1 });
-  await writeFile(FILE, JSON.stringify({ v: 1, weeks: { [weekOf(Date.now())]: { outcomes: [outcome('a1', 'one'), outcome('a2', 'two')], settled: [] } } }));
+  // Last week's entry is read here too (the server reads the file once) and used by the Carry and Drop test below.
+  const last = [outcome('l1', 'Carry me'), outcome('l2', 'Drop me'), { ...outcome('l3', 'Excluded'), project: 'acme-secret' }];
+  await writeFile(FILE, JSON.stringify({ v: 1, weeks: { [weekOf(Date.now())]: { outcomes: [outcome('a1', 'one'), outcome('a2', 'two')], settled: [] }, [LAST]: { outcomes: last, settled: [] } } }));
   const rs = await Promise.all(['race A', 'race B', 'race C'].map(text => post('add', { text })));
   assert.deepEqual(rs.map(r => r.status), [200, 200, 200]);
   const texts = o => o.map(x => x.text).sort();
@@ -80,6 +83,22 @@ test('excluded text or project, an unknown project and bad input are refused, an
   const [o] = await mine();
   assert.equal((await post('edit', { id: o.id, text: 'x', project: 'Not A Project' })).status, 409);
   assert.equal(await bytes(), before);
+});
+
+test('Carry copies an outcome from last week into this one and Drop only settles it; an excluded project is refused on Carry', async () => {
+  for (const o of await mine()) await post('remove', { id: o.id });
+  assert.deepEqual((await view()).offered.map(o => o.id), ['l1', 'l2', 'l3']);
+  const ex = await post('carry', { id: 'l3' });
+  assert.equal(ex.status, 409);
+  assert.match((await ex.json()).reason, /excluded/, 'refused by MC_EXCLUDE, not as an unknown project');
+  assert.equal((await post('carry', { id: 'l1' })).status, 200);
+  assert.equal((await post('drop', { id: 'l2' })).status, 200);
+  const v = await view();
+  assert.deepEqual(v.outcomes.map(o => o.text), ['Carry me'], 'Carry added it; Drop added nothing');
+  assert.deepEqual(v.offered.map(o => o.id), ['l3']);
+  assert.deepEqual((await readWeek(FILE)).weeks[LAST].settled, ['l1', 'l2'], 'both settled in the file');
+  assert.equal((await post('carry', { id: 'l1' })).status, 404, 'not offered twice');
+  for (const o of await mine()) await post('remove', { id: o.id });
 });
 
 test('only same-origin JSON posts get that far', async () => {

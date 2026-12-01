@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { weekOf, blankWeek, cleanOutcome, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, weekView, MAX_OUTCOMES } from '../lib/week.mjs';
+import { weekOf, blankWeek, cleanOutcome, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, weekView, noteBoxes, MAX_OUTCOMES } from '../lib/week.mjs';
 
 // Pure functions only: no disk, no .env. The exclude pattern is passed in, so the machine's MC_EXCLUDE never matters.
 const EX = /acme-secret/i;
@@ -135,4 +135,22 @@ test('a damaged week file is read without failing: bad lists and outcomes are sk
     assert.deepEqual(weekView(s, WED).offered, [], JSON.stringify(weeks));
     assert.deepEqual(weekView(add(s, 'Still works', null), WED).outcomes.map(o => o.text), ['Still works'], JSON.stringify(weeks));
   }
+});
+
+test('noteBoxes records the days an outcome has a box: adds today, drops it when the box is gone, keeps other days, and answers the same object when nothing changed', () => {
+  let s = add(blankWeek(), 'One', null);
+  s = add(s, 'Two', null);
+  const [a, b] = weekView(s, WED).outcomes;
+  const plan = (...ids) => ({ day: '2026-12-02', boxes: ids.map((id, n) => ({ id: `b${n}`, kind: 'outcome', itemId: `outcome:${id}` })).concat([{ id: 'bw', kind: 'work', itemId: 'linear:ACME-1' }]) });
+  const one = noteBoxes(s, plan(a.id), WED);
+  assert.notEqual(one, s);
+  assert.deepEqual(weekView(one, WED).outcomes.map(o => o.days), [['2026-12-02'], undefined]);
+  assert.equal(noteBoxes(one, plan(a.id), WED), one, 'unchanged: the same object');
+  const two = noteBoxes(one, plan(a.id, b.id), WED);
+  assert.deepEqual(weekView(two, WED).outcomes.map(o => o.days), [['2026-12-02'], ['2026-12-02']]);
+  const earlier = { ...two, weeks: { ...two.weeks, [weekOf(WED)]: { ...two.weeks[weekOf(WED)], outcomes: two.weeks[weekOf(WED)].outcomes.map(o => ({ ...o, days: ['2026-12-01', ...o.days] })) } } };
+  const gone = noteBoxes(earlier, plan(b.id), WED);
+  assert.deepEqual(weekView(gone, WED).outcomes.map(o => o.days), [['2026-12-01'], ['2026-12-01', '2026-12-02']], 'today removed from the one with no box, earlier day kept');
+  assert.equal(noteBoxes(s, { day: '2026-12-01', boxes: [{ kind: 'outcome', itemId: `outcome:${a.id}` }] }, WED), s, 'a plan that is not today\'s changes nothing');
+  assert.equal(noteBoxes(s, null, WED), s);
 });

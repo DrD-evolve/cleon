@@ -276,3 +276,14 @@ test('hasCleared: Replan asks only when one of the owner boxes is not locked', (
   assert.equal(hasCleared({ boxes: [b({ by: 'you' })] }), true, 'a box edited before locking existed, or one that was cleared');
   assert.equal(hasCleared(clearBox(putItem(plan(), 'b2', 'linear:ACME-2').plan, 'b2').plan), true);
 });
+
+test('an outcome item is put into an empty box, or added in a new one, as an outcome box', () => {
+  const p = { ...plan(), outcomes: [{ id: 'outcome:x1', source: 'outcome', title: 'Ship it', project: null }] };
+  const r = putItem(p, 'b2', 'outcome:x1');
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.plan.boxes[1], { id: 'b2', kind: 'outcome', itemId: 'outcome:x1', start: 3, end: 4, source: 'outcome', why: 'Put here by you.', by: 'you', locked: true });
+  assert.equal(putItem(plan(), 'b2', 'outcome:x1').status, 404, 'a plan without it refuses it');
+  const day = '2026-03-04', a = addBox({ ...p, day }, { start: 600, end: 660, item: 'outcome:x1' }, { day, now: 0, hours: { start: 480, end: 1020 } });
+  assert.equal(a.ok, true);
+  assert.equal(a.plan.boxes.find(b => b.itemId === 'outcome:x1').kind, 'outcome');
+});

@@ -49,7 +49,7 @@ import { TODAY_ON, TODAY_HOUR_SRC, TODAY_DAY_SRC, TODAY_READ_SRC, TODAY_MODEL, T
 import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
 import { collectExcerpts, parseRead } from './lib/today-excerpts.mjs';
 import { putItem, clearBox, addBox, moveBox, removeBox, setFocus, setLimits, hasCleared } from './lib/today-edit.mjs';
-import { readWeek, writeWeek, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, weekView } from './lib/week.mjs';
+import { readWeek, writeWeek, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, weekView, noteBoxes } from './lib/week.mjs';
 import { readWaiting, writeWaiting, cleanItem, saveItem, closeItem, notYet, toCheck, applyAnswers, waitingView, prune } from './lib/waiting.mjs';
 import { readGroom, writeGroom, groomQueue, snoozeUntil, pruneGroom, ticketCommand } from './lib/groom.mjs';
 import { BITBUCKET_URL } from './lib/config.mjs';
@@ -358,11 +358,12 @@ const startPlan = singleRun(async trigger => {
     // Focus narrows what is read, not only what is shown: an excerpt of a project that is not chosen is never read.
     const excerpts = await collectExcerpts({ projects: facts.projects.filter(p => inFocus(p.name, focus)), dirty: facts.dirty, read: TODAY_READ, now, exclude: EXCLUDE });
     const { cwd, env, readDir, opts } = plannerPlace();
-    const next = await runPlanner({ state: await todayState(), candidates, excerpts, hours: TODAY_HOURS, now, model: TODAY_MODEL, budget: TODAY_BUDGET, trigger,
+    const next = await runPlanner({ state: await todayState(), candidates, excerpts, outcomes: weekView(await weekState(), now).outcomes, hours: TODAY_HOURS, now, model: TODAY_MODEL, budget: TODAY_BUDGET, trigger,
       readDir, clean: d => removePlannerFiles(d, opts),
       run: (args, input) => runClaude(args, input, { env, cwd }) });
     today = { ...next, attempts: today.attempts };
     await saveToday();
+    await noteWeekBoxes().catch(() => {}); // never logs: outcome text is owner-typed
     usageFiles.reset();
   } catch (e) { today.last = { at: Date.now(), ok: false, reason: String(e.message).slice(0, 160), trigger }; await saveToday().catch(() => {}); }
 });
@@ -383,6 +384,13 @@ const weekFile = () => join(HERE, 'data', `week-${PORT}.json`);
 // the last answer (two writes at once can finish in either order).
 const weekState = () => (week ? Promise.resolve(week) : (weekLoad ??= readWeek(weekFile()).then(s => (week ??= s))));
 const saveWeek = () => (weekSaving = weekSaving.catch(() => {}).then(() => writeWeek(weekFile(), week)));
+// After a plan is saved: record on each outcome the days it has a box (lib/week.mjs noteBoxes). The week state is loaded first, then read and
+// replaced with nothing awaited between, so a week edit that is running is never overwritten; saved only through saveWeek's ordered queue.
+async function noteWeekBoxes() {
+  await weekState();
+  const s = noteBoxes(week, today.plan, Date.now());
+  if (s !== week) { week = s; await saveWeek(); }
+}
 const TODAY_OFF = { on: false, reason: 'the Today view is off (MC_TODAY=1 in .env turns it on)' };
 const weekPayload = async () => (TODAY_ON ? { on: true, ...weekView(await weekState(), Date.now()) } : TODAY_OFF);
 async function todayPayload() {
@@ -992,6 +1000,7 @@ async function handle(req, res) {
       if (!r.ok) return json(res, { ok: false, reason: r.reason }, r.status);
       today = { ...st, plan: r.plan };
       await saveToday();
+      await noteWeekBoxes().catch(() => {});
       return json(res, { ok: true });
     }
     // Week strip: add, edit, tick, untick, remove, carry or drop an outcome. The page sends text and a project name (checked in lib/week.mjs against the

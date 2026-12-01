@@ -1566,10 +1566,10 @@ async function pollToday() {
 async function pollWeek() {
   const w = await api('/api/week');
   if (w) td.week = w;
-  if (td.week?.on && !td.avail.length && Date.now() - td.availAt > 60_000) {
+  // Not awaited: on a cold server the candidates read takes a while, and the strip and timeline draw without it (td.avail is in the redraw key).
+  if (td.week?.on && Date.now() - td.availAt > 60_000) {
     td.availAt = Date.now();
-    const c = await api('/api/today/candidates');
-    if (Array.isArray(c?.available)) td.avail = c.available;
+    api('/api/today/candidates').then(c => { if (Array.isArray(c?.available)) { td.avail = c.available; renderToday(); } });
   }
 }
 // Posts go through todayPost (its refusal shows in the detail line and a toast, then both are polled again).

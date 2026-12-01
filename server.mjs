@@ -49,6 +49,7 @@ import { TODAY_ON, TODAY_HOUR_SRC, TODAY_DAY_SRC, TODAY_READ_SRC, TODAY_MODEL, T
 import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
 import { collectExcerpts, parseRead } from './lib/today-excerpts.mjs';
 import { putItem, clearBox, addBox, moveBox, removeBox, setFocus, setLimits, hasCleared } from './lib/today-edit.mjs';
+import { readWeek, writeWeek, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, weekView } from './lib/week.mjs';
 import { readWaiting, writeWaiting, cleanItem, saveItem, closeItem, notYet, toCheck, applyAnswers, waitingView, prune } from './lib/waiting.mjs';
 import { readGroom, writeGroom, groomQueue, snoozeUntil, pruneGroom, ticketCommand } from './lib/groom.mjs';
 import { BITBUCKET_URL } from './lib/config.mjs';
@@ -373,6 +374,14 @@ async function todayTick() {
   today = withAttempt(s, now);
   await saveToday();
 }
+// The Week strip (lib/week.mjs): up to five outcomes for the week, kept in data/week-<port>.json. This machine only, never forwarded.
+// Outcome text is owner-typed: it is checked in lib/week.mjs and never logged.
+let week = null;
+const weekFile = () => join(HERE, 'data', `week-${PORT}.json`);
+const weekState = async () => (week ??= await readWeek(weekFile()));
+const saveWeek = () => writeWeek(weekFile(), week);
+const TODAY_OFF = { on: false, reason: 'the Today view is off (MC_TODAY=1 in .env turns it on)' };
+const weekPayload = async () => (TODAY_ON ? { on: true, ...weekView(await weekState(), Date.now()) } : TODAY_OFF);
 async function todayPayload() {
   if (!TODAY_ON) return { on: false, reason: 'the Today view is off (MC_TODAY=1 in .env turns it on)' };
   const s = await todayState(), now = Date.now();
@@ -665,6 +674,7 @@ const routes = {
   '/api/metrics': () => metrics(),
   '/api/usage': () => usage(),
   '/api/today': () => todayPayload(), // this machine only: never forwarded or merged
+  '/api/week': () => weekPayload(), // this machine only, too
   '/api/inbox': () => inboxPayload(), // this machine only: never forwarded or merged
   '/api/waiting': () => waitingPayload(), // this machine only, too
   '/api/groom': () => groomPayload(), // and this
@@ -979,6 +989,24 @@ async function handle(req, res) {
       if (!r.ok) return json(res, { ok: false, reason: r.reason }, r.status);
       today = { ...st, plan: r.plan };
       await saveToday();
+      return json(res, { ok: true });
+    }
+    // Week strip: add, edit, tick, untick, remove, carry or drop an outcome. The page sends text and a project name (checked in lib/week.mjs against the
+    // candidates, and MC_EXCLUDE) or an outcome id. The candidates are read before the state is taken, and nothing awaits between the edit and the save's start.
+    if (['add', 'edit', 'tick', 'untick', 'remove', 'carry', 'drop'].some(a => url.pathname === `/api/week/${a}`)) {
+      const body = await actionBody(req, res);
+      if (!body) return;
+      if (!TODAY_ON) return json(res, { ok: false, reason: TODAY_OFF.reason }, 409);
+      const act = url.pathname.slice('/api/week/'.length);
+      const known = ['add', 'edit', 'carry'].includes(act) ? (await todayCandidates()).available : [];
+      await weekState();
+      const now = Date.now(), c = { known };
+      const r = act === 'add' ? addOutcome(week, body, c, now) : act === 'edit' ? editOutcome(week, body.id, body, c, now)
+        : act === 'tick' || act === 'untick' ? tickOutcome(week, body.id, act === 'tick', now)
+        : act === 'remove' ? removeOutcome(week, body.id, now) : act === 'carry' ? carryOutcome(week, body.id, c, now) : dropOutcome(week, body.id, now);
+      if (!r.ok) return json(res, { ok: false, reason: r.reason }, r.status);
+      week = r.state;
+      await saveWeek();
       return json(res, { ok: true });
     }
     if (url.pathname === '/api/inbox/dismiss') {

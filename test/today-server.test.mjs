@@ -67,3 +67,16 @@ test('the focus route takes projects, age and states, each optional, one require
   assert.match(focus, /await todayCandidates\(\)[\s\S]*if \(startPlan\.running\(\)\)[\s\S]*setFocus\([\s\S]*setLimits\([^)]*availableStates\)[\s\S]*today = \{ \.\.\.today, focus: f\.focus \}[\s\S]*await saveToday\(\);\n\s*todayCandidates\.invalidate\(\)/,
     'both applied to the state as it is after the read, saved, and the candidates cache cleared');
 });
+
+test('with MC_TODAY unset, /api/week says the view is off and every Week post is refused, 403 across origins', async () => {
+  const r = await fetch(`${base}/api/week`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { on: false, reason: 'the Today view is off (MC_TODAY=1 in .env turns it on)' });
+  const post = (act, origin = base) => fetch(`${base}/api/week/${act}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ id: 'x', text: 'a' }) });
+  for (const act of ['add', 'edit', 'tick', 'untick', 'remove', 'carry', 'drop']) {
+    const p = await post(act);
+    assert.equal(p.status, 409, act);
+    assert.match((await p.json()).reason, /the Today view is off/);
+    assert.equal((await post(act, 'http://evil.example')).status, 403, act);
+  }
+});

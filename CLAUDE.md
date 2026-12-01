@@ -37,16 +37,22 @@ Add a row to its "Kept in sync" table: what changed and the date. A row carries 
   win over the real one in a herdr pane. Afterwards, `herdr session stop` and `herdr session delete` the test session.
 - A test server, including one started with `.env` loaded, runs with `MC_TODAY=0` unless you are testing Today: a fresh
   port has no saved plan, so once the hour has passed it would start a real planner run (real calendar, real cost). To
-  check Today in the browser, seed `data/today-<port>.json` with a plan for today before the server starts, so no run is
-  due; read `.last` in that file straight after start (it must be unchanged from what you seeded); never press Replan;
-  and make any plan you need through `runPlanner` with its `run` injected, as `test/today-plan.test.mjs` does.
+  check Today in the browser, write `data/today-<port>.json` before the server starts, shaped like the seed in
+  `test/today-replan-route.test.mjs`: plain JSON with no BOM (a file that does not parse counts as no plan), `plan.day`
+  set to today's local date (`YYYY-MM-DD`, not the UTC date), and `attempts` set to `{ day: <that date>, n: 2, at: <now
+  in ms> }` as a second guard. Before starting, prove it: `autoRunDue` from `lib/today-plan.mjs`, called with that state
+  and `now`, is false. If you can, also keep the real claude's folder off the server's PATH, so a run that slips through
+  fails. Stop the server before midnight: the next day the seed no longer matches. Ten seconds after start (the first
+  check runs at 5 s), `attempts` must still equal the seed and `/api/today` must say `running: false`; `.last` changes
+  only when a run ends, so it cannot show one that is still going. Never press Replan, and make any plan you need through
+  `runPlanner` with its `run` injected, as `test/today-plan.test.mjs` does.
 - On Windows a stand-in `claude` must be a compiled `claude.exe`: Cleon spawns bare `claude` without a shell, which finds
   only `.exe` and `.com`, so a `claude` script or `claude.cmd` loses to the real one even when listed first. Use one only
-  when a server truly has to spawn something (a planner run, an Inbox scan). Build a `claude.exe` that writes a marker
-  file and exits (the .NET Framework `csc.exe` that ships with Windows compiles one), put its folder first on the test
-  server's PATH and remove the real claude's folder from that PATH (in Git Bash, write PATH entries as `/c/...`). Before
-  anything that can start a run, prove it wins from that same environment: `where claude` lists only the stand-in, and
-  `node -e "require('child_process').spawnSync('claude')"` writes the marker.
+  when a server truly has to spawn something (a planner run, an Inbox scan). Build a `claude.exe` that
+  writes a marker file and exits (the .NET Framework `csc.exe` that ships with Windows compiles one), put its folder first
+  on the test server's PATH and remove the real claude's folder from that PATH (in Git Bash, write PATH entries as
+  `/c/...`). Before anything that can start a run, prove it wins from that same environment: `where claude` lists only
+  the stand-in, and `node -e "require('child_process').spawnSync('claude')"` writes the marker.
 - A test of a server route that could start a run sets PATH to an empty folder before `server.mjs` loads, proves
   `spawnSync('claude')` gives ENOENT (and skips otherwise), and seeds state before the import, because the server keeps
   state in memory once read. `test/today-replan-route.test.mjs` is the example.

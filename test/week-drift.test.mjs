@@ -25,6 +25,35 @@ test('the drift line is the share of your own spend on outcome projects, and the
   assert.equal(t.line, LINE);
 });
 
+test('an outcome whose project matches no session or folder is named as not measured and changes no figure', () => {
+  const t = drift(base(), { outcomes: [...outcomes, { project: 'ACME-ghost', done: null }] });
+  const want = drift(base()).today;
+  assert.equal(t.today.share, want.share);
+  assert.deepEqual(t.today.other, want.other);
+  assert.equal(t.today.line, LINE + '; not measured: no sessions found for ACME-ghost');
+  assert.deepEqual(t.unmeasured, ['ACME-ghost']);
+});
+
+test('with only unmeasured outcomes no day has a share or a percentage', () => {
+  const d = drift(base(), { outcomes: [{ project: 'ACME-ghost', done: null }, { project: 'acme-GHOST', done: null }] });
+  assert.deepEqual(d.unmeasured, ['ACME-ghost']);
+  for (const x of d.days) {
+    assert.equal(x.share, null);
+    assert.equal(x.other, null);
+    assert.equal(x.line, 'Not measured: no sessions found for ACME-ghost');
+    assert.ok(!x.line.includes('%'));
+  }
+  assert.ok(Math.abs(d.today.you - 14) < 1e-9);
+});
+
+test('a project folder with no spend is measured, at 0%', () => {
+  const p = [...projects, { name: 'ACME-gamma', path: '/w/ACME-gamma' }];
+  const t = weekDrift(base(), { projects: p, outcomes: [{ project: 'ACME-gamma', done: null }], week: WEEK, now: NOW });
+  assert.deepEqual(t.unmeasured, []);
+  assert.equal(t.today.share, 0);
+  assert.equal(t.today.line, '0% of your spend on week outcomes; largest other: ACME-alpha 71%');
+});
+
 test('implementer, reviewer and orchestrator sessions are left out', () => {
   const want = drift(base()).today;
   const files = { ...base(),

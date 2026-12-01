@@ -28,6 +28,18 @@ const view = async () => (await fetch(`${base}/api/week`)).json();
 const bytes = () => readFile(FILE, 'utf8');
 const mine = async () => (await readWeek(FILE)).weeks[weekOf(Date.now())].outcomes;
 
+// First, while the server has not read the file yet: requests that arrive together share that read.
+test('two adds at once on a fresh server are both kept, in the page and in the file', async () => {
+  const outcome = (id, text) => ({ id, text, project: null, done: null, added: 1 });
+  await writeFile(FILE, JSON.stringify({ v: 1, weeks: { [weekOf(Date.now())]: { outcomes: [outcome('a1', 'one'), outcome('a2', 'two')], settled: [] } } }));
+  const rs = await Promise.all(['race A', 'race B', 'race C'].map(text => post('add', { text })));
+  assert.deepEqual(rs.map(r => r.status), [200, 200, 200]);
+  const texts = o => o.map(x => x.text).sort();
+  assert.deepEqual(texts((await view()).outcomes), ['one', 'race A', 'race B', 'race C', 'two']);
+  assert.deepEqual(texts(await mine()), ['one', 'race A', 'race B', 'race C', 'two'], 'the file holds every answered add');
+  for (const o of await mine()) await post('remove', { id: o.id });
+});
+
 test('add, edit, tick, untick and remove are written to the file and read back the same by a fresh read', async () => {
   assert.deepEqual((await view()).outcomes, [], 'blank to begin with');
   assert.equal((await post('add', { text: 'Ship the demo' })).status, 200);

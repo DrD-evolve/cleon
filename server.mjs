@@ -376,10 +376,13 @@ async function todayTick() {
 }
 // The Week strip (lib/week.mjs): up to five outcomes for the week, kept in data/week-<port>.json. This machine only, never forwarded.
 // Outcome text is owner-typed: it is checked in lib/week.mjs and never logged.
-let week = null;
+let week = null, weekLoad = null, weekSaving = Promise.resolve();
 const weekFile = () => join(HERE, 'data', `week-${PORT}.json`);
-const weekState = async () => (week ??= await readWeek(weekFile()));
-const saveWeek = () => writeWeek(weekFile(), week);
+// The file is read once, and requests that come while that read runs share it: a second read finishing after an edit would put the
+// file's older copy back over it. Saves run one after another, each writing the state as it is then, so the file is never older than
+// the last answer (two writes at once can finish in either order).
+const weekState = () => (week ? Promise.resolve(week) : (weekLoad ??= readWeek(weekFile()).then(s => (week ??= s))));
+const saveWeek = () => (weekSaving = weekSaving.catch(() => {}).then(() => writeWeek(weekFile(), week)));
 const TODAY_OFF = { on: false, reason: 'the Today view is off (MC_TODAY=1 in .env turns it on)' };
 const weekPayload = async () => (TODAY_ON ? { on: true, ...weekView(await weekState(), Date.now()) } : TODAY_OFF);
 async function todayPayload() {

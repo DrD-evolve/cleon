@@ -38,8 +38,8 @@ Add a row to its "Kept in sync" table: what changed and the date. A row carries 
 - A test server, including one started with `.env` loaded, runs with `MC_TODAY=0` unless you are testing Today: a fresh
   port has no saved plan, so once the hour has passed it would start a real planner run (real calendar, real cost). To
   check Today in the browser, seed `data/today-<port>.json` with a plan for today before the server starts, so no run is
-  due; read `.last` in that file straight after start (it must still be `null`); never press Replan; and make any plan you
-  need through `runPlanner` with its `run` injected, as `test/today-plan.test.mjs` does.
+  due; read `.last` in that file straight after start (it must be unchanged from what you seeded); never press Replan;
+  and make any plan you need through `runPlanner` with its `run` injected, as `test/today-plan.test.mjs` does.
 - On Windows a stand-in `claude` must be a compiled `claude.exe`: Cleon spawns bare `claude` without a shell, which finds
   only `.exe` and `.com`, so a `claude` script or `claude.cmd` loses to the real one even when listed first. Use one only
   when a server truly has to spawn something (a planner run, an Inbox scan). Build a `claude.exe` that writes a marker

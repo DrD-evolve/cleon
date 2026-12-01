@@ -41,7 +41,7 @@ import { linearIssues } from './lib/linear.mjs';
 import { refreshed } from './lib/refresh.mjs';
 import { scmSummary, scmName, prChecks, prNumber } from './lib/scm.mjs';
 import { processMetrics, processInputs } from './lib/metrics.mjs';
-import { scanUsage, usageInput, usageReport, codexStatus } from './lib/usage.mjs';
+import { scanUsage, usageInput, usageReport, weekDrift, codexStatus } from './lib/usage.mjs';
 import { runScan, runClaude, stopScans, readState, writeState, filingsIn, inboxView, ingestCommand, projectId, parseHours, slotOf, nextScan,
   scanUsageFiles, usd as scanUsd, localDate, scanEnv } from './lib/scan.mjs';
 import { SCAN_ON, SCAN_HOURS_SRC, SCAN_MODEL, SCAN_BUDGET, MATCH_ON } from './lib/config.mjs';
@@ -686,6 +686,8 @@ const routes = {
   '/api/usage': () => usage(),
   '/api/today': () => todayPayload(), // this machine only: never forwarded or merged
   '/api/week': () => weekPayload(), // this machine only, too
+  // Its own route: the week routes never wait on the transcript scan. Outcome projects come from the week file, never from the plan's copy.
+  '/api/week/drift': async () => { if (!TODAY_ON) return TODAY_OFF; const now = Date.now(), { files, projects } = await usageFiles(), v = weekView(await weekState(), now); return { on: true, drift: weekDrift(files, { projects, outcomes: v.outcomes, week: v.week, now, exclude: EXCLUDE, peers: PEERS.length }) }; },
   '/api/inbox': () => inboxPayload(), // this machine only: never forwarded or merged
   '/api/waiting': () => waitingPayload(), // this machine only, too
   '/api/groom': () => groomPayload(), // and this

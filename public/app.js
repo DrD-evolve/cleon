@@ -1510,7 +1510,7 @@ async function pollGroom() {
 // the times and cleans the title before anything is saved. Replan runs only from its button: nothing here repeats it.
 // Boxes are made and edited with pointer gestures (drag empty time, drag a box, drag its end grip, drag a row from Didn't fit): the
 // time always comes from the pointer against the track's rectangle, never from a drawn block, and a redraw is held while a gesture runs.
-const td = { sel: null, armed: false, busy: false, replanning: false, msg: '', keys: {}, last: 0, focus: 0, sizes: {}, rh: 0, clock: 0, fast: 0, armTimer: 0, focusTimer: 0, drag: null, dirty: false, suppress: false, pick: false, avail: [], availStates: [], week: null, availAt: 0 };
+const td = { sel: null, armed: false, busy: false, replanning: false, msg: '', keys: {}, last: 0, focus: 0, sizes: {}, rh: 0, clock: 0, fast: 0, armTimer: 0, focusTimer: 0, drag: null, dirty: false, suppress: false, pick: false, avail: [], availStates: [], week: null, availAt: 0, drift: null, driftAt: 0 };
 // The Week strip's drafts (what is typed and chosen, kept across redraws), the outcome being edited.
 const wk = { add: { text: '', project: '' }, edit: null };
 let todayAxis = (() => { try { return localStorage.getItem('mc.todayAxis') === 'down' ? 'down' : 'across'; } catch { return 'across'; } })();
@@ -1576,10 +1576,22 @@ async function pollWeek() {
     td.availAt = Date.now();
     api('/api/today/candidates').then(c => { if (Array.isArray(c?.available)) { td.avail = c.available; renderToday(); } });
   }
+  // Also not awaited: the drift line reads the usage ledger, which a cold server takes ~10 s to scan.
+  if (td.week?.on && Date.now() - td.driftAt > 60_000) {
+    td.driftAt = Date.now();
+    api('/api/week/drift').then(r => { if (r?.on) { td.drift = r.drift ?? null; renderToday(); } });
+  }
 }
 // Posts go through todayPost (its refusal shows in the detail line and a toast, then both are polled again).
 const weekPost = (act, body, what) => todayPost(`/api/week/${act}`, body, what);
-const weekKey = () => JSON.stringify([td.week, wk.edit?.id]);
+const weekKey = () => JSON.stringify([td.week, wk.edit?.id, td.drift]);
+// Today's drift line: the server's text, drawn with textContent only. Spend, not time.
+function driftLine() {
+  const d = td.drift;
+  if (!d) return null;
+  return tEl('span', 'tdy-wk-drift', `${d.today.line}${d.note ? ` (${d.note})` : ''}`,
+    { title: "The share of this machine's priced spend in your own sessions (not agent sessions, not Cleon's own runs). A stand-in for attention, not time." });
+}
 // The project choices: none, the candidates' names, and the outcome's own (it stays choosable once no candidate carries it).
 function weekProject(draft, key) {
   const sel = tEl('select', 'tdy-wk-proj', null, { 'aria-label': 'Project', 'data-k': key });
@@ -1602,6 +1614,10 @@ function weekStrip() {
   const head = tEl('span', 'tdy-wk-head');
   head.append(tEl('span', 'tdy-wk-title', `Week of ${new Date(`${w.week}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`), tEl('span', 'tdy-wk-count', `${w.outcomes.length}/${w.max}`));
   box.append(head);
+  const drift = driftLine();
+  if (drift) {
+    box.append(drift, tEl('span', 'tdy-wk-daysrow', td.drift.days.map(x => `${new Date(`${x.day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' })} ${x.share == null ? '—' : `${Math.round(x.share * 100)}%`}`).join(' · ')));
+  }
   for (const o of w.outcomes) {
     if (wk.edit?.id === o.id) {
       const stop = () => { wk.edit = null; renderToday(true); };
@@ -1959,7 +1975,7 @@ function drawTodayPanel(force) {
   side.append(...[detail].filter(Boolean), ...(plan && !l.stale ? [todayAddForm()] : []), todayRail(plan || { items: [], opportunities: [], outcomes: [], boxes: [] }), todayNotes(plan));
   main.append(side);
   // One Week strip on screen: in the Across form the ribbon holds it, so the panel (opened from the ribbon) doesn't draw a second.
-  host.replaceChildren(todayHead(t, l, plan, false), ...[ribbonShown() ? null : weekStrip(), todayBands(l)].filter(Boolean), main);
+  host.replaceChildren(todayHead(t, l, plan, false), ...[ribbonShown() ? driftLine() : weekStrip(), todayBands(l)].filter(Boolean), main);
 }
 // The current-time line moves; nothing else redraws unless a block's flags changed.
 function moveNow(el, l) {

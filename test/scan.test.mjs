@@ -274,5 +274,5 @@ test('scanUsageFiles: a scan\'s cost reaches the Usage report, under the project
 test('scanUsageFiles: each scan as a Usage entry credited to Cleon\'s folder', () => {
   const runs = [{ at: NOW, turns: 4, models: { 'claude-sonnet-5-5': [1, 2, 3, 4, 5] } }];
   assert.deepEqual(scanUsageFiles(runs, 'C:/dev/tooling/cleon')[`cleon-scans/${NOW}.jsonl`], { cwd: 'C:/dev/tooling/cleon', excluded: false, reviewer: null,
-    epic: null, requests: 4, first: NOW, last: NOW, days: { [localDate(NOW)]: { 'claude-sonnet-5-5': [1, 2, 3, 4, 5] } }, byEpic: {}, epicAt: {}, head: [], tail: [], recent: [] });
+    epic: null, cleon: true, requests: 4, first: NOW, last: NOW, days: { [localDate(NOW)]: { 'claude-sonnet-5-5': [1, 2, 3, 4, 5] } }, byEpic: {}, epicAt: {}, head: [], tail: [], recent: [] });
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
-import { parseRead, sectionOf, newestEntry, activeProjects, collectExcerpts, openText, LIMITS } from '../lib/today-excerpts.mjs';
+import { parseRead, sectionOf, newestEntry, activeProjects, collectExcerpts, openText, LIMITS, namesExcluded } from '../lib/today-excerpts.mjs';
 import { plannerInput, todayPrompt } from '../lib/today-plan.mjs';
 
 const NOW = new Date(2026, 10, 12, 8, 5).getTime(), D = 864e5;
@@ -146,4 +146,11 @@ test('the text that would go to the planner carries no excluded, unlisted, idle 
   const prompt = todayPrompt({ now: NOW, hours: { start: 480, end: 1020 }, input: plannerInput({ candidates: { items: [], opportunities: [] }, excerpts: ex }) });
   assert.ok(prompt.includes('WEB-BLOCKER'));
   for (const gone of ['SECRET-BLOCKER', 'IDLE-BLOCKER', 'Added a thing', 'secret-proj']) assert.ok(!prompt.includes(gone), gone);
+});
+
+test('namesExcluded: a folder-form pattern still matches a name that ends a sentence or sits in dashes', () => {
+  const ex = /[\/]acme-secret[\/]/i;
+  for (const t of ['Finish the acme-secret.', 'acme-secret...', '--ACME-Secret--', 'see C:/work/acme-secret/x', 'acme-secret'])
+    assert.ok(namesExcluded(t, ex), t);
+  for (const t of ['acme-secrets.', 'my-acme-secret', 'acme secret']) assert.ok(!namesExcluded(t, ex), t);
 });

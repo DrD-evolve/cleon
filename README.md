@@ -200,7 +200,7 @@ orchestrator for the epic is already live, and for three minutes after a restart
 - **Week outcomes go to the Today planner:** the text you typed for an outcome and its project name are sent to the
   planner run (as `k1`, `k2`, … in the JSON after its DATA line, never in its instructions). An outcome whose text or
   project `MC_EXCLUDE` names, or whose project your focus hides, is never sent; neither are done outcomes or past
-  weeks. The text is never logged or kept in the saved plan beyond the box's own copy.
+  weeks. The text is never logged; the saved plan (`data/today-<port>.json`, this machine only) keeps a copy of each outcome it was sent, so its box can be drawn.
 
 ## Testing
 

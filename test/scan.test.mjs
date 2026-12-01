@@ -48,6 +48,14 @@ test('scanEnv: the run waits for the connector, and the environment passed in is
   assert.deepEqual(env, { A: '1', MCP_CONNECTION_NONBLOCKING: 'true' });
 });
 
+test('scanEnv: the server spawns both the scan and the planner with it', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../server.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const body = start => src.slice(src.indexOf(start), src.indexOf('\n}', src.indexOf(start)));
+  assert.match(body('function startScan('), /runClaude\(args, input, \{ env: scanEnv\(/);
+  assert.match(src, /const plannerPlace = \(\) => \{\n[^\n]*env = scanEnv\(/);
+  assert.match(body('const startPlan = '), /= plannerPlace\(\);[\s\S]*runClaude\(args, input, \{ env, cwd \}\)/);
+});
+
 test('scanWindow: 7 days the first time, then since the last good scan less 6 hours, never more than 30 days', () => {
   assert.deepEqual(scanWindow(null, NOW), { since: NOW - 7 * D, until: NOW });
   assert.deepEqual(scanWindow(NOW - 4 * H, NOW), { since: NOW - 10 * H, until: NOW });

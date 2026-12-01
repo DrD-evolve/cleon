@@ -1603,7 +1603,7 @@ function weekStrip() {
       const save = () => weekPost('edit', { id: o.id, text: wk.edit.text, project: wk.edit.project || null }, 'save the outcome').then(ok => { if (ok) stop(); });
       const row = tEl('span', 'tdy-wk-row editing');
       row.append(...weekFields(wk.edit, 'wk-edit', save, stop), todayButton('', 'Save', save, { 'data-k': 'wk-save' }), todayButton('', 'Cancel', stop, { 'data-k': 'wk-cancel' }));
-      for (const b of row.querySelectorAll('button, input, select')) b.disabled = going;
+      for (const b of row.querySelectorAll('button')) b.disabled = going; // the fields stay enabled, so a redraw keeps the caret in them
       box.append(row);
       continue;
     }
@@ -1623,7 +1623,7 @@ function weekStrip() {
     const save = () => weekPost('add', { text: wk.add.text, project: wk.add.project || null }, 'add the outcome').then(ok => { if (ok) { wk.add.text = ''; renderToday(true); } });
     const form = tEl('span', 'tdy-wk-row adding');
     form.append(...weekFields(wk.add, 'wk-new', save), todayButton('', 'Add', save, { 'data-k': 'wk-add' }));
-    for (const b of form.querySelectorAll('button, input, select')) b.disabled = going;
+    for (const b of form.querySelectorAll('button')) b.disabled = going;
     box.append(form);
   }
   if (w.offered.length) {
@@ -1969,7 +1969,8 @@ function renderToday(force = false) {
   if (want) drawTodayRibbon(force);
   if (todayPanelShown()) drawTodayPanel(force);
   if (had && !document.activeElement?.closest?.('#today-ribbon, #today-panel')) {
-    const find = k => k && document.querySelector(`#today-ribbon [data-k="${CSS.escape(k)}"], #today-panel [data-k="${CSS.escape(k)}"]`);
+    // A shown one only: a hidden ribbon keeps its last controls (the Week strip's text box among them), which can't take focus.
+    const find = k => k && [...document.querySelectorAll(`#today-ribbon [data-k="${CSS.escape(k)}"], #today-panel [data-k="${CSS.escape(k)}"]`)].find(e => e.getClientRects().length);
     (find(had) ?? find(td.sel && `box:${td.sel}`))?.focus();
   }
   const rh = want ? ribbon.offsetHeight : 0; // the ribbon takes its height from <main>; off, it takes none

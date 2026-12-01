@@ -1947,7 +1947,8 @@ function drawTodayPanel(force) {
   const detail = todayDetail(plan, l, false);
   side.append(...[detail].filter(Boolean), ...(plan && !l.stale ? [todayAddForm()] : []), todayRail(plan || { items: [], opportunities: [], boxes: [] }), todayNotes(plan));
   main.append(side);
-  host.replaceChildren(todayHead(t, l, plan, false), ...[weekStrip(), todayBands(l)].filter(Boolean), main);
+  // One Week strip on screen: in the Across form the ribbon holds it, so the panel (opened from the ribbon) doesn't draw a second.
+  host.replaceChildren(todayHead(t, l, plan, false), ...[ribbonShown() ? null : weekStrip(), todayBands(l)].filter(Boolean), main);
 }
 // The current-time line moves; nothing else redraws unless a block's flags changed.
 function moveNow(el, l) {

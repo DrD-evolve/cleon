@@ -128,3 +128,11 @@ test('in the hour after midnight on the Monday after a lost daylight-saving hour
     if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
   }
 });
+
+test('a damaged week file is read without failing: bad lists and outcomes are skipped', () => {
+  for (const weeks of [{ '2026-11-30': { outcomes: 'x' } }, { '2026-11-23': { outcomes: [null, 7], settled: 5 } }, { '2026-11-30': null }]) {
+    const s = { v: 1, weeks };
+    assert.deepEqual(weekView(s, WED).offered, [], JSON.stringify(weeks));
+    assert.deepEqual(weekView(add(s, 'Still works', null), WED).outcomes.map(o => o.text), ['Still works'], JSON.stringify(weeks));
+  }
+});

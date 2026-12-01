@@ -1544,6 +1544,8 @@ function todayOpen() {
 }
 // The outcome item ids (outcome:<id>) the week has ticked: their boxes are drawn done and are never late.
 const todayDone = () => new Set((td.week?.outcomes ?? []).filter(o => o.done).map(o => `outcome:${o.id}`));
+// What did not fit, less the plan's copies of outcomes the week has since ticked or removed: those are not offered to Put or counted.
+const todayUnplaced = plan => { const u = unplaced(plan, todayFocusSet()), live = new Set((td.week?.outcomes ?? []).filter(o => !o.done).map(o => `outcome:${o.id}`)); return { ...u, outcomes: u.outcomes.filter(i => live.has(i.id)) }; };
 const todaySource = s => (s === 'outcome' ? 'Week outcome' : s === 'linear' ? 'Linear' : s === 'pr' ? 'Pull request' : String(s ?? '').startsWith('claude:') ? 'Claude suggestion'
   : String(s ?? '').startsWith('rule:') ? `Rule: ${String(s).slice(5).replace(/-/g, ' ')}` : String(s ?? ''));
 const todayItems = plan => new Map([...(plan?.items ?? []), ...(plan?.opportunities ?? []), ...(plan?.outcomes ?? [])].map(i => [i.id, i]));
@@ -1721,7 +1723,7 @@ function todayStatus(t) {
   return bits.join(' · ');
 }
 function todayStats(l, plan) {
-  const u = unplaced(plan, todayFocusSet());
+  const u = todayUnplaced(plan);
   const meet = l.items.filter(i => i.tone === 'meeting').reduce((n, i) => n + tMin(i.start, i.end), 0);
   const boxed = l.items.filter(i => i.tone !== 'meeting' && (i.itemId || i.tone === 'custom')).reduce((n, i) => n + tMin(i.start, i.end), 0);
   return [[tDur(meet), 'meetings'], [tDur(boxed), 'boxed'], [(plan?.items ?? []).filter(i => i.kind === 'due').length, 'due'], [u.work.length + u.opportunities.length + u.outcomes.length, "didn't fit"]]
@@ -1748,7 +1750,7 @@ function todayHead(t, l, plan, ribbon) {
   const acts = tEl('span', 'tdy-acts');
   acts.append(todayButton(td.pick ? 'armed' : '', todayLimited() ? 'Focus…' : 'Focus on…', todayTogglePick, { title: 'Choose the projects, the age limit and the Linear states the Today view offers work from', 'data-k': 'pick', 'aria-expanded': String(td.pick) }));
   acts.append(todayReplanButton());
-  if (ribbon) acts.append(todayButton('', `Didn't fit ${(u => u.work.length + u.opportunities.length + u.outcomes.length)(unplaced(plan, todayFocusSet()))}`, () => commandPanel('today'), { title: 'Open the Today panel: what did not fit, and Put at', 'data-k': 'fit' }));
+  if (ribbon) acts.append(todayButton('', `Didn't fit ${(u => u.work.length + u.opportunities.length + u.outcomes.length)(todayUnplaced(plan))}`, () => commandPanel('today'), { title: 'Open the Today panel: what did not fit, and Put at', 'data-k': 'fit' }));
   acts.append(todayButton('', todayAxis === 'across' ? 'Down' : 'Across', () => setTodayAxis(todayAxis === 'across' ? 'down' : 'across'),
     { title: todayAxis === 'across' ? 'Show the day down the Today panel' : 'Show the day across a ribbon under the header', 'data-k': 'axis' }));
   head.append(acts);
@@ -1894,7 +1896,7 @@ function todayAddForm() {
 }
 const hhmmMin = min => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 function todayRail(plan) {
-  const rail = tEl('div', 'tdy-rail'), u = unplaced(plan, todayFocusSet()), box = td.sel && plan?.boxes.find(b => b.id === td.sel);
+  const rail = tEl('div', 'tdy-rail'), u = todayUnplaced(plan), box = td.sel && plan?.boxes.find(b => b.id === td.sel);
   const going = state.today.running || td.busy;
   rail.append(tEl('div', 'tdy-rh', "Didn't fit"));
   const group = (label, list) => {

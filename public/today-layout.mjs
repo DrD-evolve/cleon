@@ -19,11 +19,15 @@ export const minuteAt = (px, { size, hours, snap = 15 }) => {
 export const deltaMinutes = (px, { size, hours, snap = 15 }) => snapTo((px / Math.max(1, size)) * (hours.end - hours.start), snap) || 0;
 const todays = (plan, now) => (plan && plan.day === localDay(now) ? plan : null);
 
-// Pure: why today's plan has no boxes of the planner's, or null. `free` is the minutes the planner had (checkPlan), kept on the plan.
+// Pure: why today's plan has no boxes, or null. `free` is the minutes the planner had (checkPlan), kept on the plan.
+// Any box (the planner's, or one the owner placed or moved, which is locked) means the plan is not empty.
+// No free time can mean meetings, locked boxes or a run after the hours, so the note names no cause.
 export function emptyNote(plan, now) {
   const mine = todays(plan, now);
-  if (!mine || typeof mine.free !== 'number' || mine.boxes?.some(b => !b.locked)) return null;
-  return mine.free === 0 ? 'No free time today: meetings fill the working hours.' : `No boxes made it onto the plan, though ${mine.free} min were free. Replan to try again.`;
+  if (!mine || typeof mine.free !== 'number' || mine.boxes?.length) return null;
+  if (mine.free === 0) return 'No free time left in today\'s working hours.';
+  if (!mine.items?.length && !mine.opportunities?.length && !mine.outcomes?.length) return 'Nothing was open to box today.';
+  return `No boxes made it onto the plan, though ${mine.free} min were free. Replan to try again.`;
 }
 
 // Pure: the day, laid out. `hours`: { start, end } minutes after midnight (used when the plan has none, and for the empty day).

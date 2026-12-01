@@ -376,9 +376,10 @@ test("emptyNote: says why a plan has no boxes of the planner's", () => {
   const now = at(11), locked = { ...box('b1', at(9), at(10)), locked: true };
   assert.equal(emptyNote(plan(), now), null, 'no free field');
   assert.equal(emptyNote(null, now), null);
-  assert.equal(emptyNote(plan({ free: 0 }), now), 'No free time today: meetings fill the working hours.');
+  assert.equal(emptyNote(plan({ free: 0 }), now), "No free time left in today's working hours.");
   assert.equal(emptyNote(plan({ free: 45 }), now), 'No boxes made it onto the plan, though 45 min were free. Replan to try again.');
+  assert.equal(emptyNote(plan({ free: 45, items: [], opportunities: [] }), now), 'Nothing was open to box today.', 'no work: a replan would not help');
   assert.equal(emptyNote(plan({ free: 45, boxes: [box('b1', at(9), at(10), 'linear:ACME-1')] }), now), null, 'an unlocked box');
-  assert.equal(emptyNote(plan({ free: 0, boxes: [locked] }), now), 'No free time today: meetings fill the working hours.', 'only locked boxes');
+  assert.equal(emptyNote(plan({ free: 300, boxes: [locked] }), now), null, 'a box the owner moved is locked, and still a box');
   assert.equal(emptyNote(plan({ free: 0 }), at(11) + 864e5), null, "not today's plan");
 });

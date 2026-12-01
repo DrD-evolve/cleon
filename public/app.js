@@ -1696,6 +1696,7 @@ async function todayPost(path, body, what) {
   td.busy = false;
   if (!r.ok) { td.msg = r.reason ?? `couldn't ${what}`; toast(`Couldn't ${what}: ${td.msg}`, true); }
   if (r.needsConfirm) todayArm();
+  if (path.startsWith('/api/week/')) td.driftAt = 0; // an outcome or its project changed: the drift line is read again now
   await pollToday();
   renderToday(true);
   return r.ok === true;

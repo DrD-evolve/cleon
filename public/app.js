@@ -6,7 +6,7 @@ import { PAL, onPalette, catColor, PMAP_STATE, pmapState, KM_SRC, KM_HOW, kmStat
 import { rankCommands } from '/command-rank.mjs';
 import { radialLayout, placeLabels, placeTags, inwardSpots, aroundSpots, sectorBounds, LABEL_PAD } from '/radial-layout.mjs';
 import { defaultPlacement, clampRect, clampRects, dragRect, resizeRect, readFloatState, writeFloatState, narrowScreen } from '/window-layout.mjs';
-import { dayLayout, unplaced, limitsChanged, hasCleared, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
+import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
 import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex } from '/knowledge-panel.mjs';
@@ -1751,6 +1751,8 @@ function todayHead(t, l, plan, ribbon) {
   if (ribbon) head.append(tEl('span', 'tdy-title', 'Today'));
   head.append(tEl('span', 'tdy-date', new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })));
   if (plan && !l.stale) head.append(...todayStats(l, plan));
+  const why = ribbon && emptyNote(plan, Date.now());
+  if (why) head.append(tEl('span', 'tdy-hint', why));
   const focus = todayFocus();
   if (focus) head.append(tEl('span', 'tdy-focus', `focus until ${hm(focus.until)}`, { title: 'A work box is running: notices are held until it ends, except plan gates' }));
   const chosen = todayFocusSet().projects, lim = todayFocusSet();
@@ -1936,7 +1938,8 @@ function todayRail(plan) {
   return rail;
 }
 function todayNotes(plan) {
-  const n = tEl('div', 'tdy-notes');
+  const n = tEl('div', 'tdy-notes'), note = emptyNote(plan, Date.now());
+  if (note) n.append(tEl('div', 'tdy-hint', note));
   if (plan?.dropped?.length) {
     const why = new Map();
     for (const d of plan.dropped) why.set(d.reason, (why.get(d.reason) ?? 0) + 1);
@@ -1950,7 +1953,7 @@ function drawTodayRibbon(force) {
   const ribbon = $('#today-ribbon'), t = state.today, plan = t.plan;
   const w = Math.max(680, ribbon.clientWidth - 52), l = dayLayout({ plan, hours: todayHours(), axis: 'across', size: w, now: Date.now(), open: todayOpen(), done: todayDone() });
   const key = JSON.stringify([w, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.past, i.done, i.late == null ? null : Math.round(i.late / 6e4)]),
-    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), td.pick, td.avail, td.availStates, t.focus, weekKey()]);
+    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, plan?.free, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), td.pick, td.avail, td.availStates, t.focus, weekKey()]);
   if (!force && key === td.keys.ribbon) return moveNow(ribbon, l);
   td.keys.ribbon = key;
   const scroll = tEl('div', 'tdy-scroll'), x = ribbon.querySelector('.tdy-scroll')?.scrollLeft ?? 0;

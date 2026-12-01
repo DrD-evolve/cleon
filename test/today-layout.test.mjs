@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayLayout, focusNow, nextBoundary, splitNotices, seenAfter, unplaced, hiddenBy, hhmm, MIN_LEN, minuteAt, deltaMinutes } from '../public/today-layout.mjs';
+import { dayLayout, emptyNote, focusNow, nextBoundary, splitNotices, seenAfter, unplaced, hiddenBy, hhmm, MIN_LEN, minuteAt, deltaMinutes } from '../public/today-layout.mjs';
 
 const DAY = '2026-03-04';
 const at = (h, m = 0) => new Date(2026, 2, 4, h, m).getTime();
@@ -370,4 +370,15 @@ test('an outcome box is its own tone; once the week ticks it, it is done and nev
   const u = unplaced(plan({ outcomes: outs, boxes: [] }), { projects: ['ACME-App'], age: null, states: [] });
   assert.deepEqual(u.outcomes.map(o => o.id), ['outcome:x1'], 'with no project it is kept under a focus');
   assert.deepEqual(unplaced(p, null).outcomes, []);
+});
+
+test("emptyNote: says why a plan has no boxes of the planner's", () => {
+  const now = at(11), locked = { ...box('b1', at(9), at(10)), locked: true };
+  assert.equal(emptyNote(plan(), now), null, 'no free field');
+  assert.equal(emptyNote(null, now), null);
+  assert.equal(emptyNote(plan({ free: 0 }), now), 'No free time today: meetings fill the working hours.');
+  assert.equal(emptyNote(plan({ free: 45 }), now), 'No boxes made it onto the plan, though 45 min were free. Replan to try again.');
+  assert.equal(emptyNote(plan({ free: 45, boxes: [box('b1', at(9), at(10), 'linear:ACME-1')] }), now), null, 'an unlocked box');
+  assert.equal(emptyNote(plan({ free: 0, boxes: [locked] }), now), 'No free time today: meetings fill the working hours.', 'only locked boxes');
+  assert.equal(emptyNote(plan({ free: 0 }), at(11) + 864e5), null, "not today's plan");
 });

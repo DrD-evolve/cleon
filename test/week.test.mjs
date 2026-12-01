@@ -113,3 +113,18 @@ test('only this week and last week are kept', () => {
   s = add(s, 'newer', null, new Date(2026, 11, 22, 10).getTime());
   assert.deepEqual(Object.keys(s.weeks).sort(), ['2026-12-14', '2026-12-21']);
 });
+
+test('in the hour after midnight on the Monday after a lost daylight-saving hour, last week is still last week', () => {
+  const tz = process.env.TZ;
+  process.env.TZ = 'America/Chicago'; // clocks went forward on Sunday 8 Mar 2026, so that week was 167 hours long
+  try {
+    const s = add(blankWeek(), 'Unfinished', null, new Date(2026, 2, 3, 10).getTime());
+    const t = new Date(2026, 2, 9, 0, 30).getTime();
+    assert.equal(weekOf(t), '2026-03-09');
+    assert.deepEqual(weekView(s, t).offered.map(o => o.text), ['Unfinished']);
+    const kept = add(s, 'New this week', null, t);
+    assert.deepEqual(Object.keys(kept.weeks).sort(), ['2026-03-02', '2026-03-09'], 'a write then keeps last week');
+  } finally {
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  }
+});

@@ -85,6 +85,16 @@ test('excluded spend counts in the total but is never named', () => {
   assert.equal(t.other.project, 'ACME-beta');
 });
 
+test('an outcome whose project MC_EXCLUDE names is left out and never named', () => {
+  // The outcome was stored before MC_EXCLUDE named its project: its sessions are now excluded and its folder is not listed.
+  const files = { ...base(), 'f/s.jsonl': rec('/w/ACME-secret', 8, { excluded: true }) };
+  const d = drift(files, { outcomes: [...outcomes, { project: 'ACME-secret', done: null }], exclude: /acme-secret/i });
+  assert.deepEqual(d.unmeasured, []);
+  assert.ok(!JSON.stringify(d).toLowerCase().includes('secret'));
+  assert.equal(d.today.line, '33% of your spend on week outcomes; largest other: ACME-beta 13%');
+  assert.equal(drift(files, { outcomes: [{ project: 'ACME-secret', done: null }], exclude: /acme-secret/i }), null);
+});
+
 test('Cleon’s own runs change nothing, and scanUsageFiles marks them', () => {
   const want = drift(base()).today;
   const runs = [{ at: NOW, turns: 3, models: { [MODEL]: [100e6, 0, 0, 0, 0] } }];

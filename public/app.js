@@ -1510,7 +1510,9 @@ async function pollGroom() {
 // the times and cleans the title before anything is saved. Replan runs only from its button: nothing here repeats it.
 // Boxes are made and edited with pointer gestures (drag empty time, drag a box, drag its end grip, drag a row from Didn't fit): the
 // time always comes from the pointer against the track's rectangle, never from a drawn block, and a redraw is held while a gesture runs.
-const td = { sel: null, armed: false, busy: false, replanning: false, msg: '', keys: {}, last: 0, focus: 0, sizes: {}, rh: 0, clock: 0, fast: 0, armTimer: 0, focusTimer: 0, drag: null, dirty: false, suppress: false, pick: false, avail: [], availStates: [] };
+const td = { sel: null, armed: false, busy: false, replanning: false, msg: '', keys: {}, last: 0, focus: 0, sizes: {}, rh: 0, clock: 0, fast: 0, armTimer: 0, focusTimer: 0, drag: null, dirty: false, suppress: false, pick: false, avail: [], availStates: [], week: null, availAt: 0 };
+// The Week strip's drafts (what is typed and chosen, kept across redraws), the outcome being edited.
+const wk = { add: { text: '', project: '' }, edit: null };
 let todayAxis = (() => { try { return localStorage.getItem('mc.todayAxis') === 'down' ? 'down' : 'across'; } catch { return 'across'; } })();
 const TODAY_HOUR_PX = [60, 80]; // the down form's pixels an hour, from the panel's own height
 const todayOn = () => state.today?.on === true;
@@ -1554,9 +1556,92 @@ async function pollToday() {
   if (!t) return;
   state.today = t;
   td.last = Date.now();
+  if (t.on) await pollWeek();
   renderToday();
   clearTimeout(td.fast);
   if (t.running && !document.hidden) td.fast = setTimeout(pollToday, 3000); // a run is going: look every 3 s until it ends
+}
+// The Week strip (lib/week.mjs): up to five outcomes for the week, from /api/week. Outcome text is owner-typed: it is drawn with textContent only,
+// and the server checks it before saving. The project choices are the candidates' names, read once a minute at most.
+async function pollWeek() {
+  const w = await api('/api/week');
+  if (w) td.week = w;
+  if (td.week?.on && !td.avail.length && Date.now() - td.availAt > 60_000) {
+    td.availAt = Date.now();
+    const c = await api('/api/today/candidates');
+    if (Array.isArray(c?.available)) td.avail = c.available;
+  }
+}
+// Posts go through todayPost (its refusal shows in the detail line and a toast, then both are polled again).
+const weekPost = (act, body, what) => todayPost(`/api/week/${act}`, body, what);
+const weekKey = () => JSON.stringify([td.week, wk.edit?.id]);
+// The project choices: none, the candidates' names, and the outcome's own (it stays choosable once no candidate carries it).
+function weekProject(draft, key) {
+  const sel = tEl('select', 'tdy-wk-proj', null, { 'aria-label': 'Project', 'data-k': key });
+  for (const n of ['', ...new Set([...td.avail, ...(draft.project ? [draft.project] : [])])].sort((a, b) => a.localeCompare(b))) sel.append(tEl('option', null, n || 'No project', { value: n }));
+  sel.value = draft.project; sel.onchange = () => { draft.project = sel.value; };
+  return sel;
+}
+// A text box and a project choice over one draft; Enter saves, Escape (when `cancel` is given) cancels.
+function weekFields(draft, k, save, cancel) {
+  const inp = tEl('input', 'tdy-wk-text', null, { type: 'text', maxlength: '200', placeholder: 'An outcome for the week', 'aria-label': 'Outcome', 'data-k': `${k}-text` });
+  inp.value = draft.text; inp.oninput = () => { draft.text = inp.value; };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape' && cancel) { e.preventDefault(); cancel(); } };
+  return [inp, weekProject(draft, `${k}-proj`)];
+}
+function weekStrip() {
+  const w = td.week;
+  if (!w?.on) return null;
+  if (wk.edit && !w.outcomes.some(o => o.id === wk.edit.id)) wk.edit = null; // it was removed meanwhile
+  const box = tEl('div', 'tdy-week'), going = td.busy, full = w.outcomes.length >= w.max;
+  const head = tEl('span', 'tdy-wk-head');
+  head.append(tEl('span', 'tdy-wk-title', `Week of ${new Date(`${w.week}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`), tEl('span', 'tdy-wk-count', `${w.outcomes.length}/${w.max}`));
+  box.append(head);
+  for (const o of w.outcomes) {
+    if (wk.edit?.id === o.id) {
+      const stop = () => { wk.edit = null; renderToday(true); };
+      const save = () => weekPost('edit', { id: o.id, text: wk.edit.text, project: wk.edit.project || null }, 'save the outcome').then(ok => { if (ok) stop(); });
+      const row = tEl('span', 'tdy-wk-row editing');
+      row.append(...weekFields(wk.edit, 'wk-edit', save, stop), todayButton('', 'Save', save, { 'data-k': 'wk-save' }), todayButton('', 'Cancel', stop, { 'data-k': 'wk-cancel' }));
+      for (const b of row.querySelectorAll('button, input, select')) b.disabled = going;
+      box.append(row);
+      continue;
+    }
+    const row = tEl('span', `tdy-wk-row${o.done ? ' done' : ''}`), lab = tEl('label', 'tdy-wk-lab'), cb = tEl('input', null, null, { type: 'checkbox', 'aria-label': 'Done', 'data-k': `wk-tick:${o.id}` });
+    cb.checked = o.done != null; cb.disabled = going;
+    cb.onchange = () => weekPost(cb.checked ? 'tick' : 'untick', { id: o.id }, 'tick the outcome');
+    lab.append(cb, tEl('span', 'tdy-wk-t', o.text));
+    row.append(lab);
+    if (o.project) row.append(tEl('span', 'tdy-chip', o.project));
+    const edit = todayButton('', 'Edit', () => { wk.edit = { id: o.id, text: o.text, project: o.project ?? '' }; renderToday(true); }, { 'data-k': `wk-edit:${o.id}` });
+    const rm = todayButton('', 'Remove', () => weekPost('remove', { id: o.id }, 'remove the outcome'), { 'data-k': `wk-rm:${o.id}` });
+    edit.disabled = rm.disabled = going;
+    row.append(edit, rm);
+    box.append(row);
+  }
+  if (!full) {
+    const save = () => weekPost('add', { text: wk.add.text, project: wk.add.project || null }, 'add the outcome').then(ok => { if (ok) { wk.add.text = ''; renderToday(true); } });
+    const form = tEl('span', 'tdy-wk-row adding');
+    form.append(...weekFields(wk.add, 'wk-new', save), todayButton('', 'Add', save, { 'data-k': 'wk-add' }));
+    for (const b of form.querySelectorAll('button, input, select')) b.disabled = going;
+    box.append(form);
+  }
+  if (w.offered.length) {
+    const from = tEl('span', 'tdy-wk-from');
+    from.append(tEl('span', 'tdy-wk-sub', 'From last week'));
+    for (const o of w.offered) {
+      const row = tEl('span', 'tdy-wk-row offered');
+      row.append(tEl('span', 'tdy-wk-t', o.text));
+      if (o.project) row.append(tEl('span', 'tdy-chip', o.project));
+      const carry = todayButton('', 'Carry', () => weekPost('carry', { id: o.id }, 'carry the outcome'), { title: 'Copy it into this week', 'data-k': `wk-carry:${o.id}` });
+      const drop = todayButton('', 'Drop', () => weekPost('drop', { id: o.id }, 'drop the outcome'), { title: 'Let it go', 'data-k': `wk-drop:${o.id}` });
+      carry.disabled = going || full; drop.disabled = going;
+      row.append(carry, drop);
+      from.append(row);
+    }
+    box.append(from);
+  }
+  return box;
 }
 const todayTick = single(async () => {
   if (state.today?.on === false) return;
@@ -1837,12 +1922,12 @@ function drawTodayRibbon(force) {
   const ribbon = $('#today-ribbon'), t = state.today, plan = t.plan;
   const w = Math.max(680, ribbon.clientWidth - 52), l = dayLayout({ plan, hours: todayHours(), axis: 'across', size: w, now: Date.now(), open: todayOpen() });
   const key = JSON.stringify([w, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.past, i.late == null ? null : Math.round(i.late / 6e4)]),
-    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), td.pick, td.avail, td.availStates, t.focus]);
+    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), td.pick, td.avail, td.availStates, t.focus, weekKey()]);
   if (!force && key === td.keys.ribbon) return moveNow(ribbon, l);
   td.keys.ribbon = key;
   const scroll = tEl('div', 'tdy-scroll'), x = ribbon.querySelector('.tdy-scroll')?.scrollLeft ?? 0;
   scroll.append(todayTrack(l, 'across', w));
-  ribbon.replaceChildren(todayHead(t, l, plan, true), ...[todayBands(l), scroll, todayDetail(plan, l, true)].filter(Boolean));
+  ribbon.replaceChildren(todayHead(t, l, plan, true), ...[weekStrip(), todayBands(l), scroll, todayDetail(plan, l, true)].filter(Boolean));
   scroll.scrollLeft = x;
 }
 function drawTodayPanel(force) {
@@ -1854,7 +1939,7 @@ function drawTodayPanel(force) {
   const perHour = Math.max(TODAY_HOUR_PX[0], Math.min(TODAY_HOUR_PX[1], Math.floor((host.clientHeight - 130) / n))), size = perHour * n;
   const l = dayLayout({ plan, hours, axis: todayAxis, size, now: Date.now(), open: todayOpen() });
   const key = JSON.stringify([down, size, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.lanes, i.past, i.late == null ? null : Math.round(i.late / 6e4)]),
-    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), plan?.dropped?.length, td.pick, td.avail, td.availStates, t.focus]);
+    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), plan?.dropped?.length, td.pick, td.avail, td.availStates, t.focus, weekKey()]);
   if (!force && key === td.keys.panel) return moveNow(host, l);
   td.keys.panel = key;
   const main = tEl('div', `tdy-main${down ? ' has-line' : ''}`), side = tEl('div', 'tdy-side');
@@ -1862,7 +1947,7 @@ function drawTodayPanel(force) {
   const detail = todayDetail(plan, l, false);
   side.append(...[detail].filter(Boolean), ...(plan && !l.stale ? [todayAddForm()] : []), todayRail(plan || { items: [], opportunities: [], boxes: [] }), todayNotes(plan));
   main.append(side);
-  host.replaceChildren(todayHead(t, l, plan, false), ...[todayBands(l)].filter(Boolean), main);
+  host.replaceChildren(todayHead(t, l, plan, false), ...[weekStrip(), todayBands(l)].filter(Boolean), main);
 }
 // The current-time line moves; nothing else redraws unless a block's flags changed.
 function moveNow(el, l) {

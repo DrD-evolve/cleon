@@ -1169,6 +1169,21 @@ main.backdrop [data-panel="knowledge"] #km-legend em { display: none; } /* the m
 .tdy-add input { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 6px; }
 .tdy-add input[type=number] { width: 4.5em; }
 .tdy-add input[type=text] { flex: 1 1 8em; min-width: 0; }
+/* the Week strip, above the timeline: outcomes on one line where they fit, wrapping when not */
+.tdy-week { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 4px 14px 2px; font: var(--fs-11) var(--data); color: var(--muted); }
+.tdy-panel .tdy-week { padding: 0; }
+.tdy-wk-head { display: inline-flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.tdy-wk-title, .tdy-wk-sub { font: 500 var(--fs-11) var(--display); letter-spacing: .22em; text-transform: uppercase; color: var(--accent); }
+.tdy-wk-count { color: var(--muted); }
+.tdy-wk-row, .tdy-wk-from { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.tdy-wk-from { flex: 1 0 100%; gap: 4px 14px; }
+.tdy-wk-lab { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--text); min-width: 0; }
+.tdy-wk-t { overflow-wrap: anywhere; }
+.tdy-wk-row.done .tdy-wk-t { text-decoration: line-through; color: var(--muted); }
+.tdy-wk-row.offered .tdy-wk-t { color: var(--text); }
+.tdy-wk-text { flex: 1 1 14em; min-width: 8em; }
+.tdy-wk-text, .tdy-wk-proj { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 6px; font: var(--fs-11) var(--data); }
+.tdy-wk-proj { max-width: 12em; }
 .tone-empty { --c: var(--muted); border-style: dashed; background: transparent; color: var(--muted); }
 button.tdy-blk { cursor: pointer; }
 button.tdy-blk:hover { border-color: var(--text); }

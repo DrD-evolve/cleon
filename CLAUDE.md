@@ -35,7 +35,8 @@ Add a row to its "Kept in sync" table: what changed and the date. A row carries 
 - Anything that starts a herdr session (Ingest, Make a ticket, open in herdr) runs against a throwaway project root
   (`MC_ROOT`, `MC_CATEGORIES`) with `MC_HEADLESS=1`, so no window opens. A stand-in `claude` on `PATH` does not
   win over the real one in a herdr pane. Afterwards, `herdr session stop` and `herdr session delete` the test session.
-- A test server, including one started with `.env` loaded, runs with `MC_TODAY=0` unless you are testing Today: a fresh
+- A test server, including one started with `.env` loaded, runs with `MC_TODAY=0`, `MC_SCAN=0` and `MC_KNOWLEDGE_MATCH=0`
+  unless you are testing that feature (each starts real `claude` runs on its own). For Today: a fresh
   port has no saved plan, so once the hour has passed it would start a real planner run (real calendar, real cost). To
   check Today in the browser, write `data/today-<port>.json` before the server starts, shaped like the seed in
   `test/today-replan-route.test.mjs`: plain JSON with no BOM (a file that does not parse counts as no plan), `plan.day`
@@ -48,7 +49,7 @@ Add a row to its "Kept in sync" table: what changed and the date. A row carries 
   `runPlanner` with its `run` injected, as `test/today-plan.test.mjs` does.
 - On Windows a stand-in `claude` must be a compiled `claude.exe`: Cleon spawns bare `claude` without a shell, which finds
   only `.exe` and `.com`, so a `claude` script or `claude.cmd` loses to the real one even when listed first. Use one only
-  when a server truly has to spawn something (a planner run, an Inbox scan). Build a `claude.exe` that
+  when a server truly has to spawn something (a planner run, an Inbox scan, a knowledge match). Build a `claude.exe` that
   writes a marker file and exits (the .NET Framework `csc.exe` that ships with Windows compiles one), put its folder first
   on the test server's PATH and remove the real claude's folder from that PATH (in Git Bash, write PATH entries as
   `/c/...`). Before anything that can start a run, prove it wins from that same environment: `where claude` lists only

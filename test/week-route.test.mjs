@@ -7,7 +7,8 @@ import os from 'node:os';
 
 // The Week routes with the Today view on, driven by real requests. Every source is pointed at nothing before the server loads (a value
 // already in the environment wins over .env), so nothing here reads Linear, a forge or a real project folder, and no test depends on
-// .env. The state file is named by a port of its own and removed afterwards.
+// .env. The state file is named by a port of its own and removed afterwards. /api/week/drift is never fetched here: it scans this
+// machine's real transcripts into data/usage-ledger.json (lib/usage.mjs STORE), which a test must not read or write.
 const DIR = await mkdtemp(join(os.tmpdir(), 'cleon-week-route-'));
 Object.assign(process.env, {
   MC_TODAY: '1', MC_PORT: '59483', MC_ROOT: DIR, MC_RUNS_DIR: DIR, MC_PLANS_DIR: DIR, MC_PEERS: '', MC_EXCLUDE: 'acme-secret',
@@ -21,6 +22,8 @@ await mkdir(join(DIR, 'cat', 'ACME-alpha'), { recursive: true });
 await mkdir(join(DIR, 'cat', 'acme-secret-repo'), { recursive: true });
 const { server } = await import('../server.mjs');
 const { readWeek, weekOf } = await import('../lib/week.mjs');
+const { folderNames } = await import('../lib/projects.mjs');
+const { EXCLUDE } = await import('../lib/config.mjs');
 
 let base;
 before(() => new Promise(r => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
@@ -106,7 +109,7 @@ test('Carry copies an outcome from last week into this one and Drop only settles
 
 test('only same-origin JSON posts get that far', async () => {
   const before = await bytes();
-  for (const act of ['add', 'edit', 'tick', 'untick', 'remove', 'carry', 'drop']) assert.equal((await post(act, { id: 'x', text: 'a' }, 'http://evil.example')).status, 403, act);
+  for (const act of ['add', 'edit', 'tick', 'untick', 'remove', 'carry', 'drop', 'link']) assert.equal((await post(act, { id: 'x', text: 'a', project: 'x', folder: 'y' }, 'http://evil.example')).status, 403, act);
   assert.equal(await bytes(), before);
 });
 
@@ -114,15 +117,15 @@ test('only same-origin JSON posts get that far', async () => {
 test('a link to an excluded folder, hand-seeded in the file, is never sent', async () => {
   assert.equal((await readWeek(FILE)).links['ACME Alpha Project'], 'acme-secret-repo', 'the seed is still in the file');
   assert.deepEqual((await view()).links, {});
-  for (const url of ['/api/week', '/api/week/drift']) assert.ok(!(await (await fetch(`${base}${url}`)).text()).includes('acme-secret-repo'), url);
+  assert.ok(!(await (await fetch(`${base}/api/week`)).text()).includes('acme-secret-repo'));
+  // The drift route's folder list is listProjects' names, read through the same folder walk.
+  assert.deepEqual(await folderNames(DIR, EXCLUDE), ['ACME-alpha'], 'the excluded folder is not listed');
 });
 
 test('a project is linked to a listed folder, written to the file, and a fresh read has it', async () => {
   assert.equal((await post('link', { project: 'ACME Alpha Project', folder: 'ACME-alpha' })).status, 200);
   assert.deepEqual((await view()).links, { 'ACME Alpha Project': 'ACME-alpha' });
   assert.deepEqual((await readWeek(FILE)).links, { 'ACME Alpha Project': 'ACME-alpha' }, 'restart survival');
-  const drift = await (await fetch(`${base}/api/week/drift`)).json();
-  assert.deepEqual(drift.folders, ['ACME-alpha'], 'the excluded folder is not offered');
 });
 
 test('a link is refused for an excluded folder, an unlisted folder and an unknown project', async () => {

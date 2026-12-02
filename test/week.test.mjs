@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { weekOf, blankWeek, cleanOutcome, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, weekView, noteBoxes, MAX_OUTCOMES } from '../lib/week.mjs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import os from 'node:os';
+import { weekOf, blankWeek, cleanOutcome, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, linkProject, readWeek, weekView, noteBoxes, MAX_OUTCOMES } from '../lib/week.mjs';
 
 // Pure functions only: no disk, no .env. The exclude pattern is passed in, so the machine's MC_EXCLUDE never matters.
 const EX = /acme-secret/i;
@@ -153,4 +156,80 @@ test('noteBoxes records the days an outcome has a box: adds today, drops it when
   assert.deepEqual(weekView(gone, WED).outcomes.map(o => o.days), [['2026-12-01'], ['2026-12-01', '2026-12-02']], 'today removed from the one with no box, earlier day kept');
   assert.equal(noteBoxes(s, { day: '2026-12-01', boxes: [{ kind: 'outcome', itemId: `outcome:${a.id}` }] }, WED), s, 'a plan that is not today\'s changes nothing');
   assert.equal(noteBoxes(s, null, WED), s);
+});
+
+// A project's link to a project folder: kept beside the weeks, so it outlives a Carry and a restart.
+const FOLDERS = ['ACME-alpha', 'ACME-beta', 'acme-secret-repo'];
+const lctx = { folders: FOLDERS, exclude: EX };
+
+test('a project of the outcomes this week is linked to a listed folder, and unlinked', () => {
+  let s = add(blankWeek(), 'Ship it', 'ACME-App');
+  assert.deepEqual(weekView(s, WED).links, {});
+  s = ok(linkProject(s, { project: 'ACME-App', folder: 'ACME-alpha' }, lctx, WED));
+  assert.deepEqual(weekView(s, WED).links, { 'ACME-App': 'ACME-alpha' });
+  assert.deepEqual(weekView(s, WED).outcomes.map(o => o.text), ['Ship it'], 'the outcomes are kept');
+  s = ok(linkProject(s, { project: 'ACME-App', folder: 'ACME-beta' }, lctx, WED));
+  assert.deepEqual(weekView(s, WED).links, { 'ACME-App': 'ACME-beta' }, 'relinking replaces');
+  s = ok(linkProject(s, { project: 'ACME-App', folder: null }, lctx, WED));
+  assert.deepEqual(weekView(s, WED).links, {});
+  ok(linkProject(s, { project: 'ACME-App', folder: '' }, lctx, WED)); // nothing to remove is still fine
+});
+
+test('a link is refused for an unknown project, an unlisted folder, an excluded folder and an excluded project, without echoing the text', () => {
+  const t = add(blankWeek(), 'Ship it', 'ACME-App'), w = weekOf(WED); // an outcome stored before MC_EXCLUDE named its project
+  const s = { ...t, weeks: { [w]: { ...t.weeks[w], outcomes: [...t.weeks[w].outcomes, { id: 'h1', text: 'Hidden', project: 'acme-secret', done: null, added: 1 }] } } };
+  for (const [input, status, re] of [
+    [{ project: 'ACME-Docs', folder: 'ACME-alpha' }, 409, /not a project of this week/],
+    [{ project: '', folder: 'ACME-alpha' }, 409, /not a project of this week/],
+    [{ project: 7, folder: 'ACME-alpha' }, 409, /not a project of this week/],
+    [{ project: 'ACME-App', folder: 'ACME-nowhere' }, 409, /not one of this machine/],
+    [{ project: 'ACME-App', folder: 7 }, 409, /not one of this machine/],
+    [{ project: 'ACME-App', folder: 'acme-secret-repo' }, 409, /excluded/],
+    [{ project: 'acme-secret', folder: 'ACME-alpha' }, 409, /excluded/]]) {
+    const r = linkProject(s, input, lctx, WED);
+    assert.equal(r.ok, false, JSON.stringify(input));
+    assert.equal(r.status, status);
+    assert.match(r.reason, re);
+    assert.ok(!r.reason.includes('ACME-nowhere') && !r.reason.includes('acme-secret'));
+  }
+});
+
+test('a project offered from last week can be linked', () => {
+  const s = add(blankWeek(), 'Old one', 'ACME-App', WED);
+  const r = linkProject(s, { project: 'ACME-App', folder: 'ACME-beta' }, lctx, NEXT);
+  assert.ok(r.ok, r.reason);
+});
+
+test('weekView hides a link whose folder or project is excluded now', () => {
+  let s = add(blankWeek(), 'Ship it', 'ACME-App');
+  s = ok(linkProject(s, { project: 'ACME-App', folder: 'ACME-alpha' }, lctx, WED));
+  assert.deepEqual(weekView(s, WED, EX).links, { 'ACME-App': 'ACME-alpha' });
+  assert.deepEqual(weekView(s, WED, /acme-alpha/i).links, {});
+  assert.deepEqual(weekView(s, WED, /acme-app/i).links, {});
+  assert.deepEqual(weekView({ v: 1, weeks: {} }, WED).links, {}, 'an old state without links');
+});
+
+test('a link still applies to the same project once it is carried into a new week', () => {
+  let s = add(blankWeek(), 'Carry me', 'ACME-App', WED);
+  s = ok(linkProject(s, { project: 'ACME-App', folder: 'ACME-alpha' }, lctx, WED));
+  const offered = weekView(s, NEXT).offered[0];
+  s = ok(carryOutcome(s, offered.id, ctx, NEXT, id));
+  const v = weekView(s, NEXT);
+  assert.equal(v.outcomes[0].project, 'ACME-App');
+  assert.deepEqual(v.links, { 'ACME-App': 'ACME-alpha' });
+});
+
+test('readWeek gives links {} for an old file and keeps only string entries', async () => {
+  const dir = await mkdtemp(join(os.tmpdir(), 'cleon-week-links-'));
+  try {
+    const f = join(dir, 'w.json');
+    await writeFile(f, JSON.stringify({ v: 1, weeks: {} }));
+    assert.deepEqual((await readWeek(f)).links, {});
+    await writeFile(f, JSON.stringify({ v: 1, weeks: {}, links: { a: 'x', b: 3, c: null, d: ['x'], e: { f: 'x' } } }));
+    assert.deepEqual((await readWeek(f)).links, { a: 'x' });
+    for (const links of ['str', 7, null, ['x']]) {
+      await writeFile(f, JSON.stringify({ v: 1, weeks: {}, links }));
+      assert.deepEqual((await readWeek(f)).links, {}, JSON.stringify(links));
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -47,9 +47,9 @@ import { runScan, runClaude, stopScans, readState, writeState, filingsIn, inboxV
 import { SCAN_ON, SCAN_HOURS_SRC, SCAN_MODEL, SCAN_BUDGET, MATCH_ON } from './lib/config.mjs';
 import { TODAY_ON, TODAY_HOUR_SRC, TODAY_DAY_SRC, TODAY_READ_SRC, TODAY_MODEL, TODAY_BUDGET_SRC } from './lib/config.mjs';
 import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
-import { collectExcerpts, parseRead } from './lib/today-excerpts.mjs';
+import { collectExcerpts, namesExcluded, parseRead } from './lib/today-excerpts.mjs';
 import { putItem, clearBox, addBox, moveBox, removeBox, setFocus, setLimits, hasCleared } from './lib/today-edit.mjs';
-import { readWeek, writeWeek, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, weekView, noteBoxes } from './lib/week.mjs';
+import { readWeek, writeWeek, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, linkProject, weekView, noteBoxes } from './lib/week.mjs';
 import { readWaiting, writeWaiting, cleanItem, saveItem, closeItem, notYet, toCheck, applyAnswers, waitingView, prune } from './lib/waiting.mjs';
 import { readGroom, writeGroom, groomQueue, snoozeUntil, pruneGroom, ticketCommand } from './lib/groom.mjs';
 import { BITBUCKET_URL } from './lib/config.mjs';
@@ -687,7 +687,7 @@ const routes = {
   '/api/today': () => todayPayload(), // this machine only: never forwarded or merged
   '/api/week': () => weekPayload(), // this machine only, too
   // Its own route: the week routes never wait on the transcript scan. Outcome projects come from the week file, never from the plan's copy.
-  '/api/week/drift': async () => { if (!TODAY_ON) return TODAY_OFF; const now = Date.now(), { files, projects } = await usageFiles(), v = weekView(await weekState(), now); return { on: true, drift: weekDrift(files, { projects, outcomes: v.outcomes, week: v.week, now, exclude: EXCLUDE, peers: PEERS.length }) }; },
+  '/api/week/drift': async () => { if (!TODAY_ON) return TODAY_OFF; const now = Date.now(), { files, projects } = await usageFiles(), v = weekView(await weekState(), now, EXCLUDE); return { on: true, drift: weekDrift(files, { projects, outcomes: v.outcomes, week: v.week, now, exclude: EXCLUDE, peers: PEERS.length, links: v.links }), folders: projects.map(p => p.name).filter(n => !namesExcluded(n, EXCLUDE)).sort() }; },
   '/api/inbox': () => inboxPayload(), // this machine only: never forwarded or merged
   '/api/waiting': () => waitingPayload(), // this machine only, too
   '/api/groom': () => groomPayload(), // and this
@@ -1005,7 +1005,7 @@ async function handle(req, res) {
       await noteWeekBoxes().catch(() => {});
       return json(res, { ok: true });
     }
-    // Week strip: add, edit, tick, untick, remove, carry or drop an outcome. The page sends text and a project name (checked in lib/week.mjs against the
+    // Week strip: add, edit, tick, untick, remove, carry or drop an outcome (link, below, ties a project to a folder). The page sends text and a project name (checked in lib/week.mjs against the
     // candidates, and MC_EXCLUDE) or an outcome id. The candidates are read before the state is taken, and nothing awaits between the edit and the save's start.
     if (['add', 'edit', 'tick', 'untick', 'remove', 'carry', 'drop'].some(a => url.pathname === `/api/week/${a}`)) {
       const body = await actionBody(req, res);
@@ -1018,6 +1018,19 @@ async function handle(req, res) {
       const r = act === 'add' ? addOutcome(week, body, c, now) : act === 'edit' ? editOutcome(week, body.id, body, c, now)
         : act === 'tick' || act === 'untick' ? tickOutcome(week, body.id, act === 'tick', now)
         : act === 'remove' ? removeOutcome(week, body.id, now) : act === 'carry' ? carryOutcome(week, body.id, c, now) : dropOutcome(week, body.id, now);
+      if (!r.ok) return json(res, { ok: false, reason: r.reason }, r.status);
+      week = r.state;
+      await saveWeek();
+      return json(res, { ok: true });
+    }
+    // Link a project of the week's outcomes to one of this machine's project folders (or unlink it). Folders are read before the state is taken, as above.
+    if (url.pathname === '/api/week/link') {
+      const body = await actionBody(req, res);
+      if (!body) return;
+      if (!TODAY_ON) return json(res, { ok: false, reason: TODAY_OFF.reason }, 409);
+      const folders = (await projectsShared()).map(p => p.name);
+      await weekState();
+      const r = linkProject(week, body, { folders, exclude: EXCLUDE }, Date.now());
       if (!r.ok) return json(res, { ok: false, reason: r.reason }, r.status);
       week = r.state;
       await saveWeek();

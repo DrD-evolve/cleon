@@ -126,3 +126,28 @@ test('the route reads the shared usage read and the week file, and nothing scans
   const line = src.split('\n').find(l => l.includes("'/api/week/drift'"));
   assert.ok(line.includes('usageFiles()') && line.includes('weekView(') && !line.includes('plan.outcomes'));
 });
+
+// Linked project: 'ACME Alpha Project' has no folder by that name, so it is unmeasured until linked to ACME-alpha (hand count above: 10/14).
+const linked = [{ project: 'ACME Alpha Project', done: null }];
+const LINKS = { 'ACME Alpha Project': 'ACME-alpha' };
+
+test('a project linked to a folder is measured against it: the same share and line as a name match', () => {
+  const d = drift(base(), { outcomes: linked, links: LINKS });
+  assert.ok(Math.abs(d.today.share - 10 / 14) < 1e-9);
+  assert.equal(d.today.line, LINE);
+  assert.deepEqual(d.unmeasured, []);
+});
+
+test('without the link the same outcome is unmeasured by its project name', () => {
+  const d = drift(base(), { outcomes: linked });
+  assert.deepEqual(d.unmeasured, ['ACME Alpha Project']);
+  assert.equal(d.today.share, null);
+  assert.equal(d.today.line, 'Not measured: no sessions found for ACME Alpha Project');
+});
+
+test('a link to an excluded folder is ignored: the line never names the folder and the outcome reads as not measured', () => {
+  const d = drift(base(), { outcomes: linked, links: LINKS, exclude: /acme-alpha/i });
+  assert.deepEqual(d.unmeasured, ['ACME Alpha Project']);
+  assert.ok(!JSON.stringify(d).toLowerCase().includes('acme-alpha'));
+  assert.equal(d.today.share, null);
+});

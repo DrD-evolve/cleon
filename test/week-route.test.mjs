@@ -16,6 +16,9 @@ Object.assign(process.env, {
 const FILE = fileURLToPath(new URL('../data/week-59483.json', import.meta.url));
 await mkdir(join(FILE, '..'), { recursive: true });
 await rm(FILE, { force: true });
+// Two project folders for the link tests; MC_EXCLUDE keeps the second out of every list.
+await mkdir(join(DIR, 'cat', 'ACME-alpha'), { recursive: true });
+await mkdir(join(DIR, 'cat', 'acme-secret-repo'), { recursive: true });
 const { server } = await import('../server.mjs');
 const { readWeek, weekOf } = await import('../lib/week.mjs');
 
@@ -33,8 +36,8 @@ const LAST = (() => { const d = new Date(`${weekOf(Date.now())}T12:00:00`); d.se
 test('two adds at once on a fresh server are both kept, in the page and in the file', async () => {
   const outcome = (id, text) => ({ id, text, project: null, done: null, added: 1 });
   // Last week's entry is read here too (the server reads the file once) and used by the Carry and Drop test below.
-  const last = [outcome('l1', 'Carry me'), outcome('l2', 'Drop me'), { ...outcome('l3', 'Excluded'), project: 'acme-secret' }];
-  await writeFile(FILE, JSON.stringify({ v: 1, weeks: { [weekOf(Date.now())]: { outcomes: [outcome('a1', 'one'), outcome('a2', 'two')], settled: [] }, [LAST]: { outcomes: last, settled: [] } } }));
+  const last = [outcome('l1', 'Carry me'), outcome('l2', 'Drop me'), { ...outcome('l3', 'Excluded'), project: 'acme-secret' }, { ...outcome('l4', 'Linked later'), project: 'ACME Alpha Project' }];
+  await writeFile(FILE, JSON.stringify({ v: 1, weeks: { [weekOf(Date.now())]: { outcomes: [outcome('a1', 'one'), outcome('a2', 'two')], settled: [] }, [LAST]: { outcomes: last, settled: [] } }, links: { 'ACME Alpha Project': 'acme-secret-repo' } }));
   const rs = await Promise.all(['race A', 'race B', 'race C'].map(text => post('add', { text })));
   assert.deepEqual(rs.map(r => r.status), [200, 200, 200]);
   const texts = o => o.map(x => x.text).sort();
@@ -87,7 +90,7 @@ test('excluded text or project, an unknown project and bad input are refused, an
 
 test('Carry copies an outcome from last week into this one and Drop only settles it; an excluded project is refused on Carry', async () => {
   for (const o of await mine()) await post('remove', { id: o.id });
-  assert.deepEqual((await view()).offered.map(o => o.id), ['l1', 'l2', 'l3']);
+  assert.deepEqual((await view()).offered.map(o => o.id), ['l1', 'l2', 'l3', 'l4']);
   const ex = await post('carry', { id: 'l3' });
   assert.equal(ex.status, 409);
   assert.match((await ex.json()).reason, /excluded/, 'refused by MC_EXCLUDE, not as an unknown project');
@@ -95,7 +98,7 @@ test('Carry copies an outcome from last week into this one and Drop only settles
   assert.equal((await post('drop', { id: 'l2' })).status, 200);
   const v = await view();
   assert.deepEqual(v.outcomes.map(o => o.text), ['Carry me'], 'Carry added it; Drop added nothing');
-  assert.deepEqual(v.offered.map(o => o.id), ['l3']);
+  assert.deepEqual(v.offered.map(o => o.id), ['l3', 'l4']);
   assert.deepEqual((await readWeek(FILE)).weeks[LAST].settled, ['l1', 'l2'], 'both settled in the file');
   assert.equal((await post('carry', { id: 'l1' })).status, 404, 'not offered twice');
   for (const o of await mine()) await post('remove', { id: o.id });
@@ -105,4 +108,40 @@ test('only same-origin JSON posts get that far', async () => {
   const before = await bytes();
   for (const act of ['add', 'edit', 'tick', 'untick', 'remove', 'carry', 'drop']) assert.equal((await post(act, { id: 'x', text: 'a' }, 'http://evil.example')).status, 403, act);
   assert.equal(await bytes(), before);
+});
+
+// Last, so the Carry test's offers are untouched: 'l4' is still offered from last week, with a project no folder carries.
+test('a link to an excluded folder, hand-seeded in the file, is never sent', async () => {
+  assert.equal((await readWeek(FILE)).links['ACME Alpha Project'], 'acme-secret-repo', 'the seed is still in the file');
+  assert.deepEqual((await view()).links, {});
+  for (const url of ['/api/week', '/api/week/drift']) assert.ok(!(await (await fetch(`${base}${url}`)).text()).includes('acme-secret-repo'), url);
+});
+
+test('a project is linked to a listed folder, written to the file, and a fresh read has it', async () => {
+  assert.equal((await post('link', { project: 'ACME Alpha Project', folder: 'ACME-alpha' })).status, 200);
+  assert.deepEqual((await view()).links, { 'ACME Alpha Project': 'ACME-alpha' });
+  assert.deepEqual((await readWeek(FILE)).links, { 'ACME Alpha Project': 'ACME-alpha' }, 'restart survival');
+  const drift = await (await fetch(`${base}/api/week/drift`)).json();
+  assert.deepEqual(drift.folders, ['ACME-alpha'], 'the excluded folder is not offered');
+});
+
+test('a link is refused for an excluded folder, an unlisted folder and an unknown project', async () => {
+  const before = await bytes();
+  for (const body of [{ project: 'ACME Alpha Project', folder: 'acme-secret-repo' }, { project: 'ACME Alpha Project', folder: 'nowhere' }, { project: 'No Such', folder: 'ACME-alpha' }]) {
+    const r = await post('link', body);
+    assert.equal(r.status, 409, JSON.stringify(body));
+    assert.ok(!(await r.json()).reason.includes('acme-secret'));
+  }
+  assert.equal(await bytes(), before);
+});
+
+test('the link still applies after a Carry of that project, and Unlink removes it', async () => {
+  assert.equal((await post('carry', { id: 'l4' })).status, 200);
+  const v = await view();
+  assert.deepEqual(v.outcomes.map(o => o.project), ['ACME Alpha Project']);
+  assert.deepEqual(v.links, { 'ACME Alpha Project': 'ACME-alpha' });
+  assert.equal((await post('link', { project: 'ACME Alpha Project', folder: null })).status, 200);
+  assert.deepEqual((await view()).links, {});
+  assert.deepEqual((await readWeek(FILE)).links, {});
+  for (const o of await mine()) await post('remove', { id: o.id });
 });

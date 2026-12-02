@@ -1510,7 +1510,7 @@ async function pollGroom() {
 // the times and cleans the title before anything is saved. Replan runs only from its button: nothing here repeats it.
 // Boxes are made and edited with pointer gestures (drag empty time, drag a box, drag its end grip, drag a row from Didn't fit): the
 // time always comes from the pointer against the track's rectangle, never from a drawn block, and a redraw is held while a gesture runs.
-const td = { sel: null, armed: false, busy: false, replanning: false, msg: '', keys: {}, last: 0, focus: 0, sizes: {}, rh: 0, clock: 0, fast: 0, armTimer: 0, focusTimer: 0, drag: null, dirty: false, suppress: false, pick: false, avail: [], availStates: [], week: null, availAt: 0, drift: null, driftAt: 0 };
+const td = { sel: null, armed: false, busy: false, replanning: false, msg: '', keys: {}, last: 0, focus: 0, sizes: {}, rh: 0, clock: 0, fast: 0, armTimer: 0, focusTimer: 0, drag: null, dirty: false, suppress: false, pick: false, avail: [], availStates: [], week: null, availAt: 0, drift: null, folders: [], driftAt: 0 };
 // The Week strip's drafts (what is typed and chosen, kept across redraws), the outcome being edited.
 const wk = { add: { text: '', project: '' }, edit: null };
 let todayAxis = (() => { try { return localStorage.getItem('mc.todayAxis') === 'down' ? 'down' : 'across'; } catch { return 'across'; } })();
@@ -1579,12 +1579,12 @@ async function pollWeek() {
   // Also not awaited: the drift line reads the usage ledger, which a cold server takes ~10 s to scan.
   if (td.week?.on && Date.now() - td.driftAt > 60_000) {
     td.driftAt = Date.now();
-    api('/api/week/drift').then(r => { if (r?.on) { td.drift = r.drift ?? null; renderToday(); } });
+    api('/api/week/drift').then(r => { if (r?.on) { td.drift = r.drift ?? null; td.folders = r.folders ?? []; renderToday(); } });
   }
 }
 // Posts go through todayPost (its refusal shows in the detail line and a toast, then both are polled again).
 const weekPost = (act, body, what) => todayPost(`/api/week/${act}`, body, what);
-const weekKey = () => JSON.stringify([td.week, wk.edit?.id, td.drift]);
+const weekKey = () => JSON.stringify([td.week, wk.edit?.id, td.drift, td.folders]);
 // Today's drift line: the server's text, drawn with textContent only. Spend, not time.
 function driftLine() {
   const d = td.drift;
@@ -1637,6 +1637,18 @@ function weekStrip() {
     const days = (o.days ?? []).map(d => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' }));
     if (days.length) row.append(tEl('span', 'tdy-wk-days', `boxed ${days.join(' · ')}`, { title: 'The days the planner or you gave this outcome a box' }));
     if (o.project && !o.done && !inFocus(o.project, todayFocusSet())) row.append(tEl('span', 'tdy-wk-days', 'your focus hides this project: not sent to the planner'));
+    const linked = o.project ? w.links?.[o.project] : null;
+    if (linked) {
+      const un = todayButton('', 'Unlink', () => weekPost('link', { project: o.project, folder: null }, 'unlink the project'), { 'data-k': `wk-unlink:${o.id}` });
+      un.disabled = going;
+      row.append(tEl('span', 'tdy-wk-days', `measured as ${linked}`), un);
+    } else if (o.project && td.folders.length && (td.drift?.unmeasured ?? []).some(n => n.toLowerCase() === o.project.toLowerCase())) {
+      const sel = tEl('select', 'tdy-wk-proj', null, { 'aria-label': 'Measure as', 'data-k': `wk-measure:${o.id}`, title: "Count this project's spend under one of this machine's project folders, for every outcome on it" });
+      for (const n of ['', ...td.folders]) sel.append(tEl('option', null, n || 'Measure as…', { value: n }));
+      sel.disabled = going;
+      sel.onchange = () => { if (sel.value) weekPost('link', { project: o.project, folder: sel.value }, 'link the project'); };
+      row.append(sel);
+    }
     const edit = todayButton('', 'Edit', () => { wk.edit = { id: o.id, text: o.text, project: o.project ?? '' }; renderToday(true); }, { 'data-k': `wk-edit:${o.id}` });
     const rm = todayButton('', 'Remove', () => weekPost('remove', { id: o.id }, 'remove the outcome'), { 'data-k': `wk-rm:${o.id}` });
     edit.disabled = rm.disabled = going;

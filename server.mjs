@@ -29,7 +29,7 @@ import { parsePeers, peerSource, ref, mergeList, mergeOrchestrators, mergeActivi
 import { buildIndex, stillIndexed, redactor, fileId } from './lib/knowledge.mjs';
 import { buildText, search } from './lib/search.mjs';
 import { matcher, MAX_FAILS } from './lib/belt-match.mjs';
-import { listProjects, findProject } from './lib/projects.mjs';
+import { listProjects, findProject, folderNames } from './lib/projects.mjs';
 import { resolveIn, listFolder, collapsedDir, previewClass, readPreview, readRaw, runsCode, openProjectFile, gitMarks, gitBranch, hasGit, markOf } from './lib/project-tree.mjs';
 import { walkCached, memoryFolder, mcpReader, mcpMatches, readMentionTexts, mentionFlags, gitExtra, matchLinear, matchPrs } from './lib/project-readiness.mjs';
 import { buildCandidates, inFocus } from './lib/today.mjs';
@@ -392,7 +392,9 @@ async function noteWeekBoxes() {
   if (s !== week) { week = s; await saveWeek(); }
 }
 const TODAY_OFF = { on: false, reason: 'the Today view is off (MC_TODAY=1 in .env turns it on)' };
-const weekPayload = async () => (TODAY_ON ? { on: true, ...weekView(await weekState(), Date.now()) } : TODAY_OFF);
+// A link is sent only while its folder is still listed (folder listings only, never git, so the strip does not wait on a scan).
+const folderNamesCached = cached(() => folderNames(), 30_000);
+const weekPayload = async () => (TODAY_ON ? { on: true, ...weekView(await weekState(), Date.now(), EXCLUDE, await folderNamesCached()) } : TODAY_OFF);
 async function todayPayload() {
   if (!TODAY_ON) return { on: false, reason: 'the Today view is off (MC_TODAY=1 in .env turns it on)' };
   const s = await todayState(), now = Date.now();
@@ -687,7 +689,7 @@ const routes = {
   '/api/today': () => todayPayload(), // this machine only: never forwarded or merged
   '/api/week': () => weekPayload(), // this machine only, too
   // Its own route: the week routes never wait on the transcript scan. Outcome projects come from the week file, never from the plan's copy.
-  '/api/week/drift': async () => { if (!TODAY_ON) return TODAY_OFF; const now = Date.now(), { files, projects } = await usageFiles(), v = weekView(await weekState(), now, EXCLUDE); return { on: true, drift: weekDrift(files, { projects, outcomes: v.outcomes, week: v.week, now, exclude: EXCLUDE, peers: PEERS.length, links: v.links }), folders: projects.map(p => p.name).filter(n => !namesExcluded(n, EXCLUDE)).sort() }; },
+  '/api/week/drift': async () => { if (!TODAY_ON) return TODAY_OFF; const now = Date.now(), { files, projects } = await usageFiles(), v = weekView(await weekState(), now, EXCLUDE, projects.map(p => p.name)); return { on: true, drift: weekDrift(files, { projects, outcomes: v.outcomes, week: v.week, now, exclude: EXCLUDE, peers: PEERS.length, links: v.links }), folders: projects.map(p => p.name).filter(n => !namesExcluded(n, EXCLUDE)).sort() }; },
   '/api/inbox': () => inboxPayload(), // this machine only: never forwarded or merged
   '/api/waiting': () => waitingPayload(), // this machine only, too
   '/api/groom': () => groomPayload(), // and this

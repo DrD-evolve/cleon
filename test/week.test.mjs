@@ -207,6 +207,9 @@ test('weekView hides a link whose folder or project is excluded now', () => {
   assert.deepEqual(weekView(s, WED, /acme-alpha/i).links, {});
   assert.deepEqual(weekView(s, WED, /acme-app/i).links, {});
   assert.deepEqual(weekView({ v: 1, weeks: {} }, WED).links, {}, 'an old state without links');
+  // A folder MC_EXCLUDE keeps out by its category's path (or one renamed or removed) is not among this machine's folders: left out too.
+  assert.deepEqual(weekView(s, WED, EX, ['ACME-beta']).links, {});
+  assert.deepEqual(weekView(s, WED, EX, ['ACME-alpha']).links, { 'ACME-App': 'ACME-alpha' });
 });
 
 test('a link still applies to the same project once it is carried into a new week', () => {

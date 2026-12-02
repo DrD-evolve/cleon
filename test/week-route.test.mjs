@@ -11,15 +11,16 @@ import os from 'node:os';
 // machine's real transcripts into data/usage-ledger.json (lib/usage.mjs STORE), which a test must not read or write.
 const DIR = await mkdtemp(join(os.tmpdir(), 'cleon-week-route-'));
 Object.assign(process.env, {
-  MC_TODAY: '1', MC_PORT: '59483', MC_ROOT: DIR, MC_RUNS_DIR: DIR, MC_PLANS_DIR: DIR, MC_PEERS: '', MC_EXCLUDE: 'acme-secret',
+  MC_TODAY: '1', MC_PORT: '59483', MC_ROOT: DIR, MC_RUNS_DIR: DIR, MC_PLANS_DIR: DIR, MC_PEERS: '', MC_EXCLUDE: 'acme-secret|[\\/]hidden[\\/]',
   LINEAR_API_KEY: '', MC_SCM: 'bitbucket', BITBUCKET_URL: '', BITBUCKET_TOKEN: '',
 });
 const FILE = fileURLToPath(new URL('../data/week-59483.json', import.meta.url));
 await mkdir(join(FILE, '..'), { recursive: true });
 await rm(FILE, { force: true });
-// Two project folders for the link tests; MC_EXCLUDE keeps the second out of every list.
+// Project folders for the link tests; MC_EXCLUDE keeps the second out of every list by its name, and the third by its category's path.
 await mkdir(join(DIR, 'cat', 'ACME-alpha'), { recursive: true });
 await mkdir(join(DIR, 'cat', 'acme-secret-repo'), { recursive: true });
+await mkdir(join(DIR, 'hidden', 'ACME-hush'), { recursive: true });
 const { server } = await import('../server.mjs');
 const { readWeek, weekOf } = await import('../lib/week.mjs');
 const { folderNames } = await import('../lib/projects.mjs');
@@ -40,7 +41,7 @@ test('two adds at once on a fresh server are both kept, in the page and in the f
   const outcome = (id, text) => ({ id, text, project: null, done: null, added: 1 });
   // Last week's entry is read here too (the server reads the file once) and used by the Carry and Drop test below.
   const last = [outcome('l1', 'Carry me'), outcome('l2', 'Drop me'), { ...outcome('l3', 'Excluded'), project: 'acme-secret' }, { ...outcome('l4', 'Linked later'), project: 'ACME Alpha Project' }];
-  await writeFile(FILE, JSON.stringify({ v: 1, weeks: { [weekOf(Date.now())]: { outcomes: [outcome('a1', 'one'), outcome('a2', 'two')], settled: [] }, [LAST]: { outcomes: last, settled: [] } }, links: { 'ACME Alpha Project': 'acme-secret-repo' } }));
+  await writeFile(FILE, JSON.stringify({ v: 1, weeks: { [weekOf(Date.now())]: { outcomes: [outcome('a1', 'one'), outcome('a2', 'two')], settled: [] }, [LAST]: { outcomes: last, settled: [] } }, links: { 'ACME Alpha Project': 'acme-secret-repo', 'ACME Hush Project': 'ACME-hush' } }));
   const rs = await Promise.all(['race A', 'race B', 'race C'].map(text => post('add', { text })));
   assert.deepEqual(rs.map(r => r.status), [200, 200, 200]);
   const texts = o => o.map(x => x.text).sort();
@@ -114,18 +115,20 @@ test('only same-origin JSON posts get that far', async () => {
 });
 
 // Last, so the Carry test's offers are untouched: 'l4' is still offered from last week, with a project no folder carries.
-test('a link to an excluded folder, hand-seeded in the file, is never sent', async () => {
+test('a link to an excluded folder, hand-seeded in the file, is never sent: excluded by its name or by its category path', async () => {
   assert.equal((await readWeek(FILE)).links['ACME Alpha Project'], 'acme-secret-repo', 'the seed is still in the file');
+  assert.equal((await readWeek(FILE)).links['ACME Hush Project'], 'ACME-hush');
   assert.deepEqual((await view()).links, {});
-  assert.ok(!(await (await fetch(`${base}/api/week`)).text()).includes('acme-secret-repo'));
+  const text = await (await fetch(`${base}/api/week`)).text();
+  assert.ok(!text.includes('acme-secret-repo') && !text.includes('ACME-hush'));
   // The drift route's folder list is listProjects' names, read through the same folder walk.
-  assert.deepEqual(await folderNames(DIR, EXCLUDE), ['ACME-alpha'], 'the excluded folder is not listed');
+  assert.deepEqual(await folderNames(DIR, EXCLUDE), ['ACME-alpha'], 'neither excluded folder is listed');
 });
 
 test('a project is linked to a listed folder, written to the file, and a fresh read has it', async () => {
   assert.equal((await post('link', { project: 'ACME Alpha Project', folder: 'ACME-alpha' })).status, 200);
   assert.deepEqual((await view()).links, { 'ACME Alpha Project': 'ACME-alpha' });
-  assert.deepEqual((await readWeek(FILE)).links, { 'ACME Alpha Project': 'ACME-alpha' }, 'restart survival');
+  assert.equal((await readWeek(FILE)).links['ACME Alpha Project'], 'ACME-alpha', 'restart survival');
 });
 
 test('a link is refused for an excluded folder, an unlisted folder and an unknown project', async () => {
@@ -145,6 +148,6 @@ test('the link still applies after a Carry of that project, and Unlink removes i
   assert.deepEqual(v.links, { 'ACME Alpha Project': 'ACME-alpha' });
   assert.equal((await post('link', { project: 'ACME Alpha Project', folder: null })).status, 200);
   assert.deepEqual((await view()).links, {});
-  assert.deepEqual((await readWeek(FILE)).links, {});
+  assert.ok(!('ACME Alpha Project' in (await readWeek(FILE)).links));
   for (const o of await mine()) await post('remove', { id: o.id });
 });

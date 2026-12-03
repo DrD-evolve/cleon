@@ -40,7 +40,7 @@ export function kpProjectHtml(ctx, hub) {
     + `<div class="kp-chips"><span>${ctx.items(hub.count)}</span><span>${hub.newest ? `newest ${esc(ctx.age(hub.newest))}` : 'no files'}</span>`
     + `<span>${ctx.hubRim[i].length} on the rim</span></div>`
     + `<div class="kp-git" id="kp-git">${kpGitHtml(ctx, ctx.project(t))}</div>`
-    + `<div class="pmap-open"><button data-app="herdr" title="Focus the herdr pane in this folder, or open its own herdr session here in a Git Bash window">▸ herdr</button>`
+    + `<div class="pmap-open"><button data-app="herdr" title="Focus the herdr pane in this folder, or add it as a workspace with Claude to your herdr window (the default session), opening one if none is open">▸ herdr</button>`
     + '<button data-app="bash" title="Open Git Bash in this folder, running Claude Code">▸ bash</button>'
     + '<button data-app="vscode" title="Open this folder in VS Code">▸ VS Code</button>'
     + (ctx.full ? `<a class="kp-full" href="${esc(ctx.full)}" target="_blank" rel="noopener" title="Open this project in its own page, with its file tree">⤢ Full view</a>` : '') + '</div></div>'
@@ -124,7 +124,7 @@ export async function pmapOpen(p, app, b, { toast, opened = () => {} }) {
   if (r.ok) opened(p, app);
   const behind = r.raised ? '' : ' — check the taskbar';
   toast(!r.ok ? `Couldn't open ${p.name} in ${PMAP_APPS[app]}: ${r.reason}`
-    : app === 'herdr' ? (r.created ? `Started herdr session ${r.session} in a Git Bash window${r.claude ? ', with Claude' : ''}${behind}`
+    : app === 'herdr' ? (r.created ? `Added ${p.name} to herdr (${r.session})${r.claude ? ' with Claude' : ''} — ${r.attached ? 'no window showed it, so one was opened' : r.raised ? `raised ${r.raised}` : 'check the taskbar'}`
       : r.attached ? `Attached herdr session ${r.session} in a Git Bash window${behind}`
       : `Focused ${p.name}'s pane in herdr (${r.session})${r.raised ? ` — raised ${r.raised}` : ' — switch to its window'}`)
     : app === 'vscode' ? `Opened ${p.name} in VS Code${behind}`

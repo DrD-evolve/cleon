@@ -81,22 +81,71 @@ test('when no window shows the pane\'s session (its window was closed), openInHe
   assert.deepEqual(r, { ok: true, attached: true, session: 'acme-web', raised: 'Acme Web' });
 });
 
-test('with no pane in the folder, the project\'s running session gets a workspace there with Claude, and a window', async () => {
-  const calls = [];
-  const r = await openInHerdr(project, deps(calls, { ...snap, panes: [] }));
-  assert.ok(!strings(calls).some(c => c.startsWith('SERVE')), 'the session\'s server is already running');
-  assert.deepEqual(strings(calls), [`--session acme-web workspace create --cwd ${project.path} --label Acme Web --focus`, '--session acme-web pane run w3:p1 claude']);
-  assert.equal(launches(calls).length, 1);
-  assert.deepEqual(r, { ok: true, attached: false, created: true, claude: true, session: 'acme-web', raised: 'Acme Web' });
+const noOwn = calls => assert.ok(!strings(calls).concat(launches(calls).map(c => c.args.join(' '))).some(c => c.includes('--session acme-web') || c.includes('attach acme-web')), 'never a session of the project\'s own');
+const bare = { ...snap, sessions: ['default'], workspaces: [{ session: 'default', workspace_id: 'w1', label: 'scratch', focused: true }], agents: [], panes: [] };
+const create = `--session default workspace create --cwd ${project.path} --label Acme Web --focus`;
+
+test('with no pane in the folder, the project becomes a workspace of the default session with Claude, and a window showing it is raised', async () => {
+  for (const [windows, shown, raised] of [[['cleon-herdr-default-4'], [], 'Acme Web'], [[], ['Acme Web'], 'Acme Web'], [[], ['scratch'], 'Acme Web'], [[], [], 'Acme Web']]) {
+    const calls = [];
+    const r = await openInHerdr(project, deps(calls, bare, { windows, shown }));
+    assert.deepEqual(strings(calls), [create, '--session default pane run w3:p1 claude']);
+    assert.deepEqual(launches(calls), [], 'a window shows it, so none is attached');
+    assert.deepEqual(r, { ok: true, attached: false, created: true, claude: true, session: 'default', raised });
+    noOwn(calls);
+  }
 });
 
-test('a session that isn\'t running is started headless first, so closing its window never takes the panes with it', async () => {
+test('when only another session\'s window is open, the target is still default and one window is attached to it', async () => {
   const calls = [];
-  const r = await openInHerdr(project, deps(calls, { online: false, reason: 'no herdr session running' }));
-  assert.equal(calls[0], `SERVE acme-web ${slash(project.path)}`);
-  assert.equal(calls[1], '--session acme-web api snapshot');
-  assert.ok(calls.indexOf('--session acme-web pane run w3:p1 claude') < calls.indexOf(launches(calls)[0]), 'Claude starts before the window attaches');
+  const d = deps(calls, bare, { windows: ['cleon-herdr-acme-web-9'] });
+  d.raise = async () => null;
+  const r = await openInHerdr(project, d);
+  assert.deepEqual(strings(calls), [create, '--session default pane run w3:p1 claude']);
+  assert.equal(launches(calls).length, 1);
+  const [w] = launches(calls);
+  assert.ok(w.args.includes('cleon-herdr-default-7') && w.args.includes('herdr session attach default || true && exec bash --login -i'));
+  assert.equal(r.session, 'default');
+  assert.equal(r.attached, true);
+  noOwn(calls);
+});
+
+test('a default session that isn\'t running is started headless first, then the workspace is created and a window attached', async () => {
+  const calls = [];
+  const d = deps(calls, { online: false, reason: 'no herdr session running' });
+  d.raise = async () => null;
+  const r = await openInHerdr(project, d);
+  const run = '--session default pane run w3:p1 claude';
+  assert.equal(calls[0], `SERVE default ${slash(project.path)}`);
+  assert.equal(calls[1], '--session default api snapshot');
+  assert.ok(calls.indexOf(create) < calls.indexOf(run) && calls.indexOf(run) < calls.indexOf(launches(calls)[0]), 'Claude starts before the window attaches');
+  assert.equal(launches(calls).length, 1);
   assert.equal(r.created, true);
+  assert.equal(r.session, 'default');
+  noOwn(calls);
+});
+
+test('openInHerdr honours deps.session, and on a headless machine only creates the workspace', async () => {
+  const calls = [];
+  const r = await openInHerdr(project, { ...deps(calls, { ...bare, sessions: ['work'] }), session: 'work', headless: true });
+  assert.deepEqual(strings(calls), ['--session work workspace create --cwd ' + project.path + ' --label Acme Web --focus', '--session work pane run w3:p1 claude']);
+  assert.deepEqual(launches(calls), []);
+  assert.equal(r.raised, null);
+  assert.equal(r.session, 'work');
+  noOwn(calls);
+  const h = [];
+  await openInHerdr(project, { ...deps(h, bare), headless: true });
+  assert.deepEqual(strings(h), [create, '--session default pane run w3:p1 claude']);
+  assert.deepEqual(launches(h), []);
+});
+
+test('startInHerdr takes a session name and a window finder', async () => {
+  const calls = [];
+  const seen = [];
+  const r = await startInHerdr(project, { command: 'claude x', session: 'work' }, { ...deps(calls, { ...bare, sessions: ['work'] }), show: async (n, l) => { seen.push([n, l]); return 'w'; } });
+  assert.deepEqual(seen, [['work', 'Acme Web']]);
+  assert.deepEqual(r, { ok: true, attached: false, ran: true, session: 'work', space: 'Acme Web', raised: 'Acme Web' });
+  assert.ok(strings(calls).every(c => c.startsWith('--session work')));
 });
 
 test('startInHerdr runs its command in a new labelled workspace, and raises a window already showing the session instead of attaching another', async () => {
@@ -149,7 +198,7 @@ test('startInHerdr puts the command in a new tab of a live workspace whose id an
 test('openInHerdr reports a server that never comes up, and refuses a session name that isn\'t plain', async () => {
   const calls = [];
   const r = await openInHerdr(project, deps(calls, { online: false }, { serverUp: false }));
-  assert.deepEqual(r, { ok: false, reason: 'herdr session acme-web didn\'t start' });
+  assert.deepEqual(r, { ok: false, reason: 'herdr session default didn\'t start' });
   assert.deepEqual(launches(calls), []);
   const odd = { ...snap, panes: [{ ...snap.panes[1], session: 'x && rm -rf ~' }], agents: [] };
   const d = deps([], odd);

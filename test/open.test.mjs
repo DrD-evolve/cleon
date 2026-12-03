@@ -86,7 +86,7 @@ const bare = { ...snap, sessions: ['default'], workspaces: [{ session: 'default'
 const create = `--session default workspace create --cwd ${project.path} --label Acme Web --focus`;
 
 test('with no pane in the folder, the project becomes a workspace of the default session with Claude, and a window showing it is raised', async () => {
-  for (const [windows, shown, raised] of [[['cleon-herdr-default-4'], [], 'Acme Web'], [[], ['Acme Web'], 'Acme Web'], [[], ['scratch'], 'Acme Web'], [[], [], 'Acme Web']]) {
+  for (const [windows, shown, raised] of [[['cleon-herdr-default-4'], [], 'Acme Web'], [[], ['Acme Web'], 'Acme Web'], [[], ['scratch'], 'Acme Web']]) {
     const calls = [];
     const r = await openInHerdr(project, deps(calls, bare, { windows, shown }));
     assert.deepEqual(strings(calls), [create, '--session default pane run w3:p1 claude']);
@@ -137,6 +137,19 @@ test('openInHerdr honours deps.session, and on a headless machine only creates t
   await openInHerdr(project, { ...deps(h, bare), headless: true });
   assert.deepEqual(strings(h), [create, '--session default pane run w3:p1 claude']);
   assert.deepEqual(launches(h), []);
+});
+
+test('a VS Code window that raise() would find does not stand in for a herdr window: one is still attached to default', async () => {
+  const calls = [];
+  const d = deps(calls, bare);
+  let asked = 0;
+  d.raise = async () => { asked++; return 'a VS Code window'; };
+  const r = await openInHerdr(project, d);
+  assert.equal(asked, 0);
+  assert.equal(launches(calls).length, 1);
+  assert.equal(r.session, 'default');
+  assert.equal(r.attached, true);
+  noOwn(calls);
 });
 
 test('startInHerdr takes a session name and a window finder', async () => {

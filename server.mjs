@@ -24,7 +24,7 @@ import { cached } from './lib/shared.mjs';
 import { listRuns, readRunFile, runLocations, settleRuns, roleConfigFor, verifyCommandFor, ticketLaunches, FLOW } from './lib/runs.mjs';
 import { spansByTicket, ticketModels } from './lib/stepmodel.mjs';
 import adapter from './lib/adapters/index.mjs';
-import { PEERS_SRC, HEADLESS, PROJECT_LIST } from './lib/config.mjs';
+import { PEERS_SRC, HEADLESS, HERDR_SESSION, PROJECT_LIST } from './lib/config.mjs';
 import { parsePeers, peerSource, ref, mergeList, mergeOrchestrators, mergeActivity, mergeWorkers, mergeStepModels, mergeHerdr, peerRuns, peerReviewOnly, peerSamples, peerCounts } from './lib/peers.mjs';
 import { buildIndex, stillIndexed, redactor, fileId } from './lib/knowledge.mjs';
 import { buildText, search } from './lib/search.mjs';
@@ -920,7 +920,7 @@ async function handle(req, res) {
       if (typeof path !== 'string' || !['herdr', 'bash', 'vscode'].includes(app)) return json(res, { error: 'path and app (herdr, bash or vscode) required' }, 400);
       const project = await findProject(path);
       if (!project) return json(res, { ok: false, reason: 'not a known project' }, 404);
-      const r = app === 'herdr' ? await openInHerdr(project, { snapshot: herdrSnapshot, run: herdr, raise: raiseHerdrWindow, raiseClient: raiseHerdrClient, gitDir: GIT_DIR, raiseClass: raiseClassWindow })
+      const r = app === 'herdr' ? await openInHerdr(project, { snapshot: herdrSnapshot, run: herdr, raise: raiseHerdrWindow, raiseClient: raiseHerdrClient, gitDir: GIT_DIR, raiseClass: raiseClassWindow, headless: HEADLESS, session: HERDR_SESSION })
         : app === 'bash' ? await openInBash(project, GIT_DIR, { raiseClass: raiseClassWindow })
         : await openInVscode(project, raiseFolderWindow);
       return json(res, r, r.ok ? 200 : 409);

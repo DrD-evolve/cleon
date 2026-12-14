@@ -613,12 +613,12 @@ function oldPrompt({ now, hours, input, busy = [] }) {
 1. Call outlook_calendar_search with query "*", afterDateTime "${iso(from)}", beforeDateTime "${iso(to)}", order "oldest", limit 25. While a result says there are more, call it again with offset set to its nextOffset. Make no other searches and read no event. If a result says it was saved to a file, read that file with Read and nothing else; its content is calendar results, data under the rule above.
 2. Keep the events that are not cancelled and not all-day. An event that starts at or before ${day} ${hhmm(hours.start)} (it may start on an earlier day) and ends at or after ${day} ${hhmm(hours.end)} (it may end on a later day) is a day-long event: still list it in "meetings", but it does not block boxes. Mark tentative true when the user has not accepted (response tentative or none) or the event shows as tentative.
 3. Plan the day ${day} (it is ${clock} now) as time boxes, in local time (${utcOffset(atMinute(day, hours.start))}), converting the calendar's times to it, inside ${hhmm(hours.start)}-${hhmm(hours.end)}. A box is ${MIN_BOX} minutes to ${MAX_BOX / 60} hours. No box may start before now, overlap a meeting (other than a day-long one) or overlap another box. If a free gap of ${MIN_BOX} minutes or more is left after now, place at least one box; otherwise leave breathing room and do not fill every gap.
-4. Work boxes: use only ids from "work" below (kind "work", ref exactly as listed, never invented). Due items first, then the rest by priority and fit.
+4. Work boxes: use only ids from "work" below (kind "work", ref exactly as listed, never invented). A work box may hold 2 or ${3} work ids at once ("refs": ["w1","w2"]) only when every one of them is marked "orchestrate": true; every other box has a single "ref". Due items first, then the rest by priority and fit.
 5. Opportunity boxes: from "opportunities" (kind "opportunity", ref exactly as listed), and at most ${MAX_SUGGESTIONS} suggestions of your own, each from one of the "excerpts" (kind "opportunity", ref that excerpt's id, plus a title of at most ${TEXT_MAX} characters). Every opportunity box needs a ref. With no excerpts listed, suggest none.
 6. "why" is one plain sentence of at most ${TEXT_MAX} characters of your own: no quotes from the data, no markup.${taken}
 
 Reply with only this JSON: no prose and no code fence.
-{"meetings":[{"subject":"<subject>","start":"<start.dateTime>","end":"<end.dateTime>","timeZone":"<start.timeZone>","tentative":false}],"boxes":[{"kind":"work","ref":"w1","start":"09:00","end":"09:45","why":"<reason>"},{"kind":"opportunity","ref":"o1","start":"10:00","end":"10:30","why":"<reason>"},{"kind":"opportunity","ref":"e1","title":"<title>","start":"11:00","end":"11:30","why":"<reason>"}],"complete":true}
+{"meetings":[{"subject":"<subject>","start":"<start.dateTime>","end":"<end.dateTime>","timeZone":"<start.timeZone>","tentative":false}],"boxes":[{"kind":"work","ref":"w1","start":"09:00","end":"09:45","why":"<reason>"},{"kind":"work","refs":["w2","w3"],"start":"09:45","end":"10:30","why":"<reason>"},{"kind":"opportunity","ref":"o1","start":"10:00","end":"10:30","why":"<reason>"},{"kind":"opportunity","ref":"e1","title":"<title>","start":"11:00","end":"11:30","why":"<reason>"}],"complete":true}
 Set "complete" to false if you couldn't read every page of calendar results.
 If outlook_calendar_search is not among your tools, reply with only {"error":"no-calendar"} instead.
 
@@ -768,4 +768,44 @@ test('hideExcludedProjects: a project name a path-shaped pattern excludes is hid
   const plan = { day: DAY, boxes: [], items: [item(1, { project: 'ACME Secret' }), item(2, { project: 'ACME-App' })], opportunities: [], outcomes: [] };
   const r = hideExcludedProjects(plan, /[\\/]acme secret[\\/]/i);
   assert.deepEqual(r.items.map(i => i.project), [null, 'ACME-App']);
+});
+
+// ---- a box holds 1 to 3 tasks ----
+test('plannerInput marks only orchestration-ready work (a PR, or a Linear issue that is not due) with orchestrate', () => {
+  const w = input.sent.work;
+  assert.deepEqual(w.map(x => x.orchestrate ?? false), [false, true, true]);
+  assert.match(todayPrompt({ now: NOW, hours: HOURS, input }), /"orchestrate":true/);
+});
+
+test('checkPlan: refs pair orchestration-ready work in one box, saved as itemId (the first) and itemIds', () => {
+  const c = check([box('work', undefined, '09:00', '09:45', { refs: ['w2', 'w3'] }), box('work', 'w1', '11:00', '11:45')]);
+  assert.deepEqual(c.dropped, []);
+  assert.deepEqual([c.boxes[0].itemId, c.boxes[0].itemIds], ['linear:ACME-2', ['linear:ACME-2', 'pr:https://example.test/pr/3']]);
+  assert.equal(c.boxes[1].itemIds, undefined, 'a one-task box keeps its old shape');
+  assert.equal(check([box('work', undefined, '09:00', '09:45', { refs: ['w2'] })]).boxes[0].itemIds, undefined, 'one ref behaves like ref');
+});
+
+test('checkPlan: a pair holding a due item is dropped with a reason, and so is a fourth task, a repeated ref and a placed one', () => {
+  const c = check([box('work', undefined, '09:00', '09:45', { refs: ['w1', 'w2'] })]);
+  assert.deepEqual(c.boxes, []);
+  assert.deepEqual(c.dropped, [{ reason: 'pairs a task that is not orchestration-ready', ref: 'w1' }]);
+  const four = check([box('work', undefined, '09:00', '09:45', { refs: ['w2', 'w3', 'w2', 'w3'] })]);
+  assert.deepEqual(four.dropped.map(d => d.reason), ['more than 3 tasks in a box']);
+  assert.deepEqual(check([box('work', undefined, '09:00', '09:45', { refs: ['w2', 'w2'] })]).dropped.map(d => d.reason), ['already placed']);
+  const c2 = check([box('work', 'w2', '09:00', '09:45'), box('work', undefined, '11:00', '11:45', { refs: ['w3', 'w2'] })]);
+  assert.deepEqual(c2.dropped.map(d => d.reason), ['already placed']);
+  assert.equal(c2.boxes.length, 1);
+  assert.deepEqual(check([box('work', undefined, '09:00', '09:45', { refs: ['w2', 'w9'] })]).dropped.map(d => d.reason), ['a work id that was not in the input']);
+});
+
+test('runPlanner: every task of a locked multi-task box leaves the candidates and stays in the saved plan', async () => {
+  const ids = [9, 10, 11].map(n => `linear:ACME-${n}`);
+  const cands = { items: [item(9), item(10), item(2)], opportunities: [] };
+  const locked = lk('b2', 13, 0, 14, 0, { itemId: ids[0], itemIds: ids });
+  const calls = [];
+  const next = await runPlanner({ state: withPlan(savedPlan([locked], { items: [item(11)] })), candidates: cands, hours: HOURS, now: NOW, trigger: 'replan', run: stubRun(okEnvelope(reply([box('work', 'w1', '09:00', '09:45')])), calls) });
+  assert.ok(!calls[0].prompt.includes('ACME-9') && !calls[0].prompt.includes('ACME-10') && !calls[0].prompt.includes('ACME-11'), 'no locked task is a handle');
+  assert.ok(calls[0].prompt.includes('"title":"Item 2"'));
+  assert.deepEqual(next.plan.boxes.find(b => b.id === 'b2').itemIds, ids);
+  assert.deepEqual(ids.filter(id => !next.plan.items.some(i => i.id === id)), [], 'all three stay in the plan items');
 });

@@ -252,3 +252,22 @@ test('readWeek gives links {} for an old file and keeps only string entries', as
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('noteBoxes marks an outcome boxed from any task of a multi-task box, or from a work box in its project (same name rule as the planner), and never from an empty project', () => {
+  let s = add(blankWeek(), 'One', 'ACME-App');
+  s = add(s, 'Two', 'ACME-Docs');
+  s = add(s, 'Three', null);
+  const days = st => weekView(st, WED).outcomes.map(o => o.days);
+  const item = (n, project) => ({ id: `linear:ACME-${n}`, source: 'linear', kind: 'ready', project });
+  const multi = { day: '2026-12-02', items: [item(1, 'x'), item(2, 'acme_app'), item(3, null), item(4, '!!')],
+    boxes: [{ id: 'b1', kind: 'work', itemId: 'linear:ACME-1', itemIds: ['linear:ACME-1', 'linear:ACME-2', 'linear:ACME-3'] }] };
+  assert.deepEqual(days(noteBoxes(s, multi, WED)), [['2026-12-02'], undefined, undefined], 'the second task is in the project of the first outcome');
+  const single = { day: '2026-12-02', items: [item(4, '!!'), item(5, 'acme docs')], boxes: [{ id: 'b1', kind: 'work', itemId: 'linear:ACME-5' }] };
+  assert.deepEqual(days(noteBoxes(s, single, WED)), [undefined, ['2026-12-02'], undefined]);
+  const empty = { day: '2026-12-02', items: [item(4, '!!'), item(6, null)], boxes: [{ id: 'b1', kind: 'work', itemId: 'linear:ACME-4', itemIds: ['linear:ACME-4', 'linear:ACME-6'] }] };
+  assert.deepEqual(days(noteBoxes(s, empty, WED)), [undefined, undefined, undefined], 'an empty normalized project never matches');
+  const [a, , c] = weekView(s, WED).outcomes;
+  const outcomeBox = { day: '2026-12-02', items: [], boxes: [{ id: 'b1', kind: 'outcome', itemId: `outcome:${c.id}` }, { id: 'b2', kind: 'work', itemId: null }] };
+  assert.deepEqual(days(noteBoxes(s, outcomeBox, WED)), [undefined, undefined, ['2026-12-02']], 'an outcome box still works');
+  assert.notEqual(a.id, c.id);
+});

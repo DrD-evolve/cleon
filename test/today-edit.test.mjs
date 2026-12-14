@@ -287,3 +287,81 @@ test('an outcome item is put into an empty box, or added in a new one, as an out
   assert.equal(a.ok, true);
   assert.equal(a.plan.boxes.find(b => b.itemId === 'outcome:x1').kind, 'outcome');
 });
+
+// ---- a box holds 1 to 3 tasks ----
+import { takeItem, putMode, boxItems, pairable, MAX_TASKS } from '../lib/today-edit.mjs';
+const rdy = n => ({ id: `linear:R-${n}`, source: 'linear', kind: 'ready', title: `Ready ${n}` });
+const multi = () => ({
+  v: 1, day: '2026-03-04',
+  items: [rdy(1), rdy(2), rdy(3), rdy(4), { id: 'pr:https://example.test/pr/1', source: 'pr', kind: 'due', title: 'PR' }, { id: 'linear:ACME-1', source: 'linear', kind: 'due', title: 'Due' }],
+  opportunities: [{ id: 'rule:x:1', source: 'rule:x', title: 'Opp' }],
+  boxes: [{ id: 'b1', kind: 'work', itemId: 'linear:R-1', itemIds: ['linear:R-1', 'linear:R-2', 'linear:R-3'], start: atMinute('2026-03-04', 600), end: atMinute('2026-03-04', 660), source: 'linear', why: 'x', by: 'you', locked: true },
+    { id: 'b2', kind: 'work', itemId: null, start: atMinute('2026-03-04', 700), end: atMinute('2026-03-04', 740), source: 'cleared', why: '' }],
+});
+const CTX = { day: '2026-03-04', now: atMinute('2026-03-04', 0), hours: { start: 480, end: 1020 } };
+
+test('boxItems reads itemIds, else itemId, else nothing; pairable is a PR or a ready Linear issue', () => {
+  assert.deepEqual([boxItems({ itemId: 'a' }), boxItems({ itemId: 'a', itemIds: ['a', 'b'] }), boxItems({ itemId: null }), boxItems({}), boxItems(null)], [['a'], ['a', 'b'], [], [], []]);
+  assert.deepEqual([rdy(1), { source: 'pr', kind: 'due' }, { source: 'linear', kind: 'due' }, { source: 'outcome' }, { source: 'rule:x' }, null].map(pairable), [true, true, false, false, false, false]);
+});
+
+test('put adds a ready task to a one-task box of ready work, locks it and keeps itemId as the first task', () => {
+  const p = multi(), { itemIds, ...single } = p.boxes[0];
+  const r = putItem({ ...p, boxes: [single, p.boxes[1]] }, 'b1', 'linear:R-2');
+  assert.equal(r.ok, true);
+  assert.deepEqual([r.plan.boxes[0].itemId, r.plan.boxes[0].itemIds, r.plan.boxes[0].locked], ['linear:R-1', ['linear:R-1', 'linear:R-2'], true]);
+});
+
+test('a 4th task is refused with a reason, and a focus task cannot join a multi-task box', () => {
+  let r = putItem(multi(), 'b1', 'linear:R-4');
+  assert.deepEqual([r.ok, r.status, r.reason], [false, 409, `a box holds at most ${MAX_TASKS} tasks`]);
+  const two = takeItem(multi(), 'b1', 'linear:R-3').plan;
+  r = putItem(two, 'b1', 'linear:ACME-1');
+  assert.deepEqual([r.ok, r.reason], [false, 'a focus task gets a box of its own']);
+  r = putItem(two, 'b1', 'rule:x:1');
+  assert.equal(r.ok, false);
+  assert.equal(putItem(two, 'b1', 'linear:R-1').ok, false, 'already in the box');
+  assert.equal(putItem(two, 'b2', 'linear:R-1').ok, false, 'already in another box');
+  assert.equal(putItem(two, 'b2', 'linear:R-4').ok, true, 'an empty box fills');
+});
+
+test('a focus task, or a due one, swaps in a one-task box as before; a ready task joins a PR box', () => {
+  const p = multi();
+  const one = { ...p, boxes: [{ ...p.boxes[0], itemId: 'linear:R-1' }, p.boxes[1]] }; delete one.boxes[0].itemIds;
+  const r = putItem(one, 'b1', 'linear:ACME-1');
+  assert.deepEqual([r.plan.boxes[0].itemId, r.plan.boxes[0].itemIds], ['linear:ACME-1', undefined]);
+  assert.equal(putMode(one.boxes[0], p.items[4], one), 'add');
+  assert.equal(putMode(one.boxes[0], p.opportunities[0], one), 'swap');
+  assert.equal(putMode(p.boxes[1], p.opportunities[0], p), 'fill');
+});
+
+test('take puts one task back to Didn\'t fit: the box stays locked, goes back to one task, and the last one out is a clear', () => {
+  const a = takeItem(multi(), 'b1', 'linear:R-2', '2026-03-04');
+  assert.deepEqual([a.plan.boxes[0].itemId, a.plan.boxes[0].itemIds, a.plan.boxes[0].locked], ['linear:R-1', ['linear:R-1', 'linear:R-3'], true]);
+  const b = takeItem(a.plan, 'b1', 'linear:R-1', '2026-03-04');
+  assert.deepEqual([b.plan.boxes[0].itemId, b.plan.boxes[0].itemIds], ['linear:R-3', undefined]);
+  assert.equal('itemIds' in b.plan.boxes[0], false);
+  const c = takeItem(b.plan, 'b1', 'linear:R-3', '2026-03-04');
+  assert.deepEqual([c.plan.boxes[0].itemId, c.plan.boxes[0].locked, c.plan.boxes[0].source], [null, undefined, 'cleared']);
+  for (const [bx, it, status] of [['nope', 'linear:R-1', 404], ['b1', 'linear:R-4', 404], ['b1', 5, 404], [{}, 'linear:R-1', 404]]) assert.equal(takeItem(multi(), bx, it).status, status);
+  assert.equal(takeItem(multi(), 'b1', 'linear:R-1', '2030-01-01').status, 409);
+});
+
+test('move, resize, clear and remove act on the whole 3-task box; clear drops itemIds; add refuses a task already in a box', () => {
+  const day = '2026-03-04';
+  const m = moveBox(multi(), 'b1', 800, 900, CTX);
+  assert.deepEqual([m.ok, m.plan.boxes.find(b => b.id === 'b1').itemIds.length, m.plan.boxes.find(b => b.id === 'b1').locked], [true, 3, true]);
+  const rz = moveBox(multi(), 'b1', 600, 690, CTX);
+  assert.deepEqual([rz.ok, rz.plan.boxes[0].itemIds.length], [true, 3]);
+  const c = clearBox(multi(), 'b1', day);
+  assert.deepEqual([c.plan.boxes[0].itemId, 'itemIds' in c.plan.boxes[0]], [null, false]);
+  assert.equal(removeBox(multi(), 'b1', day).plan.boxes.length, 1);
+  assert.equal(addBox(multi(), { start: 800, end: 860, item: 'linear:R-2' }, CTX).status, 409);
+  assert.equal(addBox(multi(), { start: 800, end: 860, item: 'linear:R-4' }, CTX).ok, true);
+});
+
+test('an old plan of one-item boxes is read and edited with no itemIds anywhere', () => {
+  const r = putItem(plan(), 'b2', 'linear:ACME-2');
+  assert.equal(JSON.stringify(r.plan).includes('itemIds'), false);
+  assert.equal(JSON.stringify(clearBox(plan(), 'b1').plan).includes('itemIds'), false);
+});

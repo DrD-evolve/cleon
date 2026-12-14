@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayLayout, emptyNote, focusNow, nextBoundary, splitNotices, seenAfter, unplaced, hiddenBy, hhmm, MIN_LEN, minuteAt, deltaMinutes } from '../public/today-layout.mjs';
+import { dayLayout, emptyNote, focusNow, nextBoundary, splitNotices, seenAfter, unplaced, hiddenBy, taskProject, hhmm, MIN_LEN, minuteAt, deltaMinutes } from '../public/today-layout.mjs';
 
 const DAY = '2026-03-04';
 const at = (h, m = 0) => new Date(2026, 2, 4, h, m).getTime();
@@ -382,4 +382,32 @@ test("emptyNote: says why a plan has no boxes of the planner's", () => {
   assert.equal(emptyNote(plan({ free: 45, boxes: [box('b1', at(9), at(10), 'linear:ACME-1')] }), now), null, 'an unlocked box');
   assert.equal(emptyNote(plan({ free: 300, boxes: [locked] }), now), null, 'a box the owner moved is locked, and still a box');
   assert.equal(emptyNote(plan({ free: 0 }), at(11) + 864e5), null, "not today's plan");
+});
+
+// A box's task: which project folder it belongs to, from the name, a link, or neither.
+const PROJ = [{ name: 'ACME-alpha', path: '/r/cat/ACME-alpha' }, { name: 'ACME-beta', path: '/r/cat/ACME-beta' }];
+const lin = project => ({ id: 'linear:ACME-1', source: 'linear', project });
+test('taskProject: a project named like a folder finds it, ignoring case', () => {
+  assert.deepEqual(taskProject(lin('ACME-alpha'), { projects: PROJ, links: {} }), { name: 'ACME-alpha', folder: 'ACME-alpha', path: '/r/cat/ACME-alpha', linked: false, why: null, canLink: false });
+  const t = taskProject(lin('acme-BETA'), { projects: PROJ, links: {} });
+  assert.deepEqual([t.name, t.folder, t.path, t.linked, t.canLink], ['acme-BETA', 'ACME-beta', '/r/cat/ACME-beta', false, false]);
+});
+test('taskProject: a link wins over the name, and a link to a folder not listed is ignored', () => {
+  const t = taskProject(lin('ACME-alpha'), { projects: PROJ, links: { 'ACME-alpha': 'ACME-beta' } });
+  assert.deepEqual([t.folder, t.linked], ['ACME-beta', true]);
+  const gone = taskProject(lin('ACME-App'), { projects: PROJ, links: { 'ACME-App': 'ACME-removed' } });
+  assert.deepEqual([gone.folder, gone.path, gone.linked, gone.canLink, gone.why], [null, null, false, true, 'no folder named ACME-App']);
+  assert.equal(taskProject(lin('ACME-alpha'), { projects: PROJ, links: { 'ACME-alpha': 'ACME-removed' } }).folder, 'ACME-alpha', 'falls back to the name match');
+});
+test('taskProject: no project, or an opportunity without one, has no folder and no picker', () => {
+  for (const it of [lin(null), { id: 'rule:x:1', source: 'rule:x', project: null }, { id: 'rule:x:2', source: 'rule:x' }, null]) {
+    const t = taskProject(it, { projects: PROJ, links: {} });
+    assert.deepEqual([t.name, t.folder, t.canLink, t.why], [null, null, false, 'no project']);
+  }
+});
+test('taskProject: a folder-less project offers the picker only for a Linear item', () => {
+  assert.equal(taskProject(lin('ACME-App'), { projects: PROJ, links: {} }).canLink, true);
+  const opp = taskProject({ id: 'rule:x:3', source: 'rule:x', project: 'acme-nope' }, { projects: PROJ, links: {} });
+  assert.deepEqual([opp.folder, opp.canLink, opp.why], [null, false, 'no folder named acme-nope']);
+  assert.equal(taskProject(lin('ACME-App'), { projects: [], links: undefined }).canLink, true);
 });

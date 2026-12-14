@@ -37,7 +37,7 @@ async function lookup(repos, ask = []) {
     }
     const dirs = [global, ...ask.map(a => a(tmp))];
     const out = execFileSync(process.execPath, ['--input-type=module', '-e', SRC], {
-      encoding: 'utf8',
+      encoding: 'utf8', timeout: 30_000, windowsHide: true, // a sync child blocks node:test's own timeout
       env: {
         ...process.env, MC_ROOT: join(tmp, 'dev'), MC_CATEGORIES: 'acme', MC_EXCLUDE: '', MC_RUNS_DIR: '', MC_PLANS_DIR: '',
         MC_ORCH_ADAPTER: '', USERPROFILE: home, HOME: home, ASK_DIRS: JSON.stringify(dirs),

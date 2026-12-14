@@ -1902,7 +1902,7 @@ function todayTask(box, it, going) {
   if (it?.title) head.append(tEl('span', 'tdy-ttitle', it.title));
   const meta = tEl('div', 'tdy-tmeta');
   if (tp.name) meta.append(tEl('span', 'tdy-tproj', `▣ ${tp.name}`), ' · ');
-  meta.append(todaySource(box.source));
+  meta.append(todaySource(it?.source ?? box.source));
   if (box.kind === 'work' && it) {
     const orch = pairable(it);
     meta.append(' · ', tEl('span', `tdy-tag ${orch ? 'orch' : 'solo'}`, orch ? 'orchestrate' : 'focus', { title: orch ? 'Ready to hand to orchestration: it can share a box with other ready tasks' : 'Needs your own focus: it stays alone in its box' }));
@@ -2010,7 +2010,7 @@ function todayRail(plan) {
       row.dataset.item = it.id;
       txt.append(tEl('div', 'tdy-src', todaySource(it.source)), tEl('div', 'tdy-it', it.title), tEl('div', 'tdy-is', todayItemSub(it)));
       const mode = box ? putMode(box, it, plan) : null, why = typeof mode === 'object' && mode ? mode.reason : null;
-      const put = todayButton('put', box ? `${mode === 'add' ? 'Add to' : 'Put at'} ${hm(box.start)}` : 'Put here', () => todayPost('/api/today/put', { box: box.id, item: it.id }, 'put it there'),
+      const put = todayButton('put', box ? `${mode === 'add' || (why && boxItems(box).length > 1 && why.startsWith('a box holds at most')) ? 'Add to' : 'Put at'} ${hm(box.start)}` : 'Put here', () => todayPost('/api/today/put', { box: box.id, item: it.id }, 'put it there'),
         { title: !box ? 'Select a box first' : why ?? (mode === 'add' ? 'Add this task to the selected box' : 'Put this item in the selected box'), 'data-k': `put:${it.id}` });
       put.disabled = !box || going || Boolean(why);
       row.append(tEl('i', 'tdy-bar'), txt, put);

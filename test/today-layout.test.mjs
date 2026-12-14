@@ -411,3 +411,44 @@ test('taskProject: a folder-less project offers the picker only for a Linear ite
   assert.deepEqual([opp.folder, opp.canLink, opp.why], [null, false, 'no folder named acme-nope']);
   assert.equal(taskProject(lin('ACME-App'), { projects: [], links: undefined }).canLink, true);
 });
+
+// ---- a box holds 1 to 3 tasks ----
+import { boxItems, pairable, putMode, MAX_TASKS } from '../public/today-layout.mjs';
+import * as edit from '../lib/today-edit.mjs';
+const rd = n => ({ id: `linear:R-${n}`, source: 'linear', kind: 'ready', ref: `R-${n}`, title: `Ready ${n}`, project: `proj${n}` });
+const multiPlan = (extra = {}) => plan({
+  items: [rd(1), rd(2), rd(3), rd(4), item('linear:ACME-1', 'due'), { id: 'pr:https://example.test/1', source: 'pr', kind: 'due', title: 'PR' }],
+  boxes: [{ ...box('b1', at(10), at(11), 'linear:R-1'), itemIds: ['linear:R-1', 'linear:R-2', 'linear:R-3'] }], ...extra,
+});
+
+test('dayLayout gives every task of a box (ref, title, project), keeps the first task\'s title, and the box is work', () => {
+  const b = L(multiPlan()).items[0];
+  assert.deepEqual(b.tasks, [1, 2, 3].map(n => ({ id: `linear:R-${n}`, ref: `R-${n}`, title: `Ready ${n}`, project: `proj${n}` })));
+  assert.deepEqual([b.title, b.tone, b.itemId], ['Ready 1', 'ready', 'linear:R-1']);
+  const one = L(plan({ boxes: [box('b1', at(10), at(11), 'linear:ACME-2')] })).items[0];
+  assert.equal(one.tasks.length, 1);
+  assert.equal(L(multiPlan({ items: [rd(1), rd(2), { ...rd(3), kind: 'due' }] })).items[0].tone, 'due', 'due if any task is due');
+});
+
+test('unplaced counts every task of a multi-task box as placed', () => {
+  assert.deepEqual(unplaced(multiPlan(), null, at(11)).work.map(i => i.id), ['linear:R-4', 'linear:ACME-1', 'pr:https://example.test/1']);
+});
+
+test('the page and lib agree on boxItems, pairable and putMode for the same cases', () => {
+  assert.equal(MAX_TASKS, edit.MAX_TASKS);
+  for (const b of [{ itemId: 'a' }, { itemId: 'a', itemIds: ['a', 'b'] }, { itemId: null }, {}, null]) assert.deepEqual(boxItems(b), edit.boxItems(b));
+  const p = multiPlan();
+  for (const i of [...p.items, ...p.opportunities, { source: 'outcome' }, null]) assert.equal(pairable(i), edit.pairable(i));
+  const one = { ...p.boxes[0], itemId: 'linear:R-1' }; delete one.itemIds;
+  const two = { ...p.boxes[0], itemIds: ['linear:R-1', 'linear:R-2'] }, empty = { id: 'b2', kind: 'work', itemId: null };
+  const dueBox = { id: 'b3', kind: 'work', itemId: 'linear:ACME-1' }, opp = { id: 'b4', kind: 'opportunity', itemId: 'rule:x:1' };
+  const cases = [];
+  for (const bx of [p.boxes[0], one, two, empty, dueBox, opp]) for (const it of [...p.items, ...p.opportunities]) cases.push([bx, it]);
+  const seen = new Set();
+  for (const [bx, it] of cases) {
+    const a = putMode(bx, it, p), z = edit.putMode(bx, it, p);
+    assert.deepEqual(a, z, `${bx.id} ${it.id}`);
+    seen.add(typeof a === 'string' ? a : a.reason);
+  }
+  assert.deepEqual([...seen].sort(), ['a box holds at most 3 tasks', 'a focus task gets a box of its own', 'add', 'fill', 'swap']);
+});

@@ -17,6 +17,22 @@ export const minuteAt = (px, { size, hours, snap = 15 }) => {
 };
 // Pure: a pixel distance along the time axis as a snapped number of minutes (negative going back).
 export const deltaMinutes = (px, { size, hours, snap = 15 }) => snapTo((px / Math.max(1, size)) * (hours.end - hours.start), snap) || 0;
+// A box holds 1 to MAX_TASKS tasks: { itemId } for one, plus itemIds (itemId is the first) for 2 or 3. These three mirror lib/today-plan.mjs and
+// lib/today-edit.mjs (the page cannot import lib/); a test feeds both the same cases.
+export const MAX_TASKS = 3;
+export const boxItems = b => (Array.isArray(b?.itemIds) ? b.itemIds : b?.itemId ? [b.itemId] : []);
+// Orchestration-ready: a PR, or a Linear issue that is not due. Only these may share a box.
+export const pairable = i => !!i && (i.source === 'pr' || (i.source === 'linear' && i.kind === 'ready'));
+// What putting `item` in `box` does: 'fill' (an empty box), 'add' (another task beside the box's own), 'swap' (a one-task box gives its task up), or { reason }.
+export function putMode(box, item, plan) {
+  const held = boxItems(box);
+  if (!held.length) return 'fill';
+  const all = [...(plan?.items ?? []), ...(plan?.opportunities ?? []), ...(plan?.outcomes ?? [])];
+  const byId = id => all.find(i => i.id === id);
+  if (box.kind === 'work' && pairable(item) && held.every(id => pairable(byId(id)))) return held.length >= MAX_TASKS ? { reason: `a box holds at most ${MAX_TASKS} tasks` } : 'add';
+  if (held.length > 1) return { reason: 'a focus task gets a box of its own' };
+  return 'swap';
+}
 const todays = (plan, now) => (plan && plan.day === localDay(now) ? plan : null);
 
 // Pure: why today's plan has no boxes, or null. `free` is the minutes the planner had (checkPlan), kept on the plan.
@@ -54,8 +70,9 @@ export function dayLayout({ plan, hours, axis = 'across', size, now, open = null
   for (const m of mine.meetings ?? []) raw.push({ id: null, boxId: null, tone: 'meeting', itemId: null, title: m.subject ?? '', start: m.start, end: m.end, tentative: m.tentative === true });
   for (const b of mine.boxes ?? []) {
     const it = b.itemId ? byId.get(b.itemId) : null;
-    const tone = !b.itemId ? (b.title ? 'custom' : 'empty') : b.kind === 'outcome' ? 'outcome' : b.kind === 'opportunity' ? 'opportunity' : it?.kind === 'due' ? 'due' : 'ready';
-    raw.push({ id: b.id, boxId: b.id, tone, itemId: b.itemId ?? null, title: it?.title ?? (b.itemId ? null : b.title ?? null), start: b.start, end: b.end, tentative: false,
+    const ids = boxItems(b), tasks = ids.map(id => { const t = byId.get(id); return { id, ref: t?.ref ?? null, title: t?.title ?? null, project: t?.project ?? null }; });
+    const tone = !b.itemId ? (b.title ? 'custom' : 'empty') : b.kind === 'outcome' ? 'outcome' : b.kind === 'opportunity' ? 'opportunity' : ids.some(id => byId.get(id)?.kind === 'due') ? 'due' : 'ready';
+    raw.push({ id: b.id, boxId: b.id, tone, itemId: b.itemId ?? null, title: it?.title ?? (b.itemId ? null : b.title ?? null), start: b.start, end: b.end, tentative: false, tasks,
       work: (b.kind === 'work' || b.kind === 'outcome') && Boolean(b.itemId), done: b.kind === 'outcome' && Boolean(done?.has(b.itemId)) });
   }
   const live = [];
@@ -78,7 +95,7 @@ export function dayLayout({ plan, hours, axis = 'across', size, now, open = null
   for (const b of live) {
     const len = Math.max(MIN_LEN, at(b.ce) - at(b.cs)), pos = Math.max(0, Math.min(at(b.cs), Math.max(0, px - len)));
     out.items.push({ id: b.id, boxId: b.boxId, tone: b.tone, itemId: b.itemId, title: b.title, start: b.cs, end: b.ce, boxStart: b.start, boxEnd: b.end, pos, len,
-      lane: b.lane, lanes: b.lanes, tentative: b.tentative, clipStart: b.clipStart, clipEnd: b.clipEnd,
+      tasks: b.tasks ?? [], lane: b.lane, lanes: b.lanes, tentative: b.tentative, clipStart: b.clipStart, clipEnd: b.clipEnd,
       past: b.ce <= now, done: Boolean(b.done), late: b.work && !b.done && open && b.end <= now && open.has(b.itemId) ? now - b.end : null });
   }
   out.items.sort((a, b) => a.start - b.start || (a.tone === 'meeting' ? 0 : 1) - (b.tone === 'meeting' ? 0 : 1));
@@ -124,7 +141,7 @@ export const limitsChanged = (plan, focus) => Boolean(plan?.limits) && limitsKey
 export function unplaced(plan, focus, now = Date.now()) {
   const none = { project: 0, state: 0, age: 0 };
   if (!plan) return { work: [], opportunities: [], outcomes: [], hidden: 0, why: none };
-  const used = new Set((plan.boxes ?? []).map(b => b.itemId).filter(Boolean));
+  const used = new Set((plan.boxes ?? []).flatMap(boxItems));
   const free = list => (list ?? []).filter(i => !used.has(i.id)), hb = i => (i.source === 'outcome' && i.project == null ? null : hiddenBy(i, focus, now)), shown = i => !hb(i); // a week outcome with no project is not project work: the focus keeps it
   const work = free(plan.items), opps = free(plan.opportunities), outs = free(plan.outcomes), why = { ...none };
   for (const i of [...work, ...opps, ...outs]) { const r = hb(i); if (r) why[r]++; }

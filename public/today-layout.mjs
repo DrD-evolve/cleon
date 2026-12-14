@@ -20,7 +20,7 @@ export const deltaMinutes = (px, { size, hours, snap = 15 }) => snapTo((px / Mat
 // A box holds 1 to MAX_TASKS tasks: { itemId } for one, plus itemIds (itemId is the first) for 2 or 3. These three mirror lib/today-plan.mjs and
 // lib/today-edit.mjs (the page cannot import lib/); a test feeds both the same cases.
 export const MAX_TASKS = 3;
-export const boxItems = b => (Array.isArray(b?.itemIds) ? b.itemIds : b?.itemId ? [b.itemId] : []);
+export const boxItems = b => [...new Set([b?.itemId, ...(Array.isArray(b?.itemIds) ? b.itemIds : [])].filter(id => typeof id === 'string' && id))];
 // Orchestration-ready: a PR, or a Linear issue that is not due. Only these may share a box.
 export const pairable = i => !!i && (i.source === 'pr' || (i.source === 'linear' && i.kind === 'ready'));
 // What putting `item` in `box` does: 'fill' (an empty box), 'add' (another task beside the box's own), 'swap' (a one-task box gives its task up), or { reason }.

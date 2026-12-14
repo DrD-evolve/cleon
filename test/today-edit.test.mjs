@@ -365,3 +365,15 @@ test('an old plan of one-item boxes is read and edited with no itemIds anywhere'
   assert.equal(JSON.stringify(r.plan).includes('itemIds'), false);
   assert.equal(JSON.stringify(clearBox(plan(), 'b1').plan).includes('itemIds'), false);
 });
+
+test('a hand-edited itemIds (empty, repeated, or leaving out itemId) never places one item twice', () => {
+  const at = { id: 'b1', kind: 'work', itemId: 'linear:R-4', start: atMinute('2026-03-04', 600), end: atMinute('2026-03-04', 660), source: 'linear', why: 'x' };
+  assert.deepEqual([boxItems({ itemId: 'a', itemIds: [] }), boxItems({ itemId: 'a', itemIds: ['a', 'a'] }), boxItems({ itemId: 'c', itemIds: ['a', 'b', 5] })], [['a'], ['a'], ['c', 'a', 'b']]);
+  for (const itemIds of [[], ['linear:R-1', 'linear:R-2']]) {
+    const p = { ...multi(), boxes: [{ ...at, itemIds }, multi().boxes[1]] };
+    assert.equal(putItem(p, 'b2', 'linear:R-4').status, 409, `${itemIds}: already in another box`);
+    assert.equal(unplaced(p, null, 0).work.some(i => i.id === 'linear:R-4'), false);
+  }
+  const dup = takeItem({ ...multi(), boxes: [{ ...at, itemId: 'linear:R-1', itemIds: ['linear:R-1', 'linear:R-1'] }] }, 'b1', 'linear:R-1');
+  assert.deepEqual([dup.plan.boxes[0].itemId, dup.plan.boxes[0].source], [null, 'cleared'], 'a repeated id is one task: taking it clears the box');
+});

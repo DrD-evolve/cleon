@@ -95,6 +95,12 @@ test('runLocations: a repo whose config is unreadable is skipped, not counted as
   assert.deepEqual(s.verify, {});
 });
 
+test('runLocations: a repo whose config is not valid JSON is skipped, not counted as disagreeing', async () => {
+  const r = await lookup({ 'ACME-a': checks('npm test'), 'ACME-b': '{ not json' });
+  assert.equal(r.cmd[r.global], 'npm test');
+  assert.deepEqual(r.verify, { [r.key(r.global)]: 'npm test' });
+});
+
 test('runLocations: a runs folder no repo names has no verify command', async () => {
   const r = await lookup({ 'ACME-a': checks('npm test') }, [tmp => join(tmp, 'runs-elsewhere')]);
   assert.equal(r.cmd[join(r.tmp, 'runs-elsewhere')], null);

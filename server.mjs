@@ -46,7 +46,7 @@ import { runScan, runClaude, stopScans, readState, writeState, filingsIn, inboxV
   scanUsageFiles, usd as scanUsd, localDate, scanEnv } from './lib/scan.mjs';
 import { SCAN_ON, SCAN_HOURS_SRC, SCAN_MODEL, SCAN_BUDGET, MATCH_ON } from './lib/config.mjs';
 import { TODAY_ON, TODAY_HOUR_SRC, TODAY_DAY_SRC, TODAY_READ_SRC, TODAY_MODEL, TODAY_BUDGET_SRC } from './lib/config.mjs';
-import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
+import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, hideExcludedProjects, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
 import { collectExcerpts, namesExcluded, parseRead } from './lib/today-excerpts.mjs';
 import { putItem, clearBox, addBox, moveBox, removeBox, setFocus, setLimits, hasCleared } from './lib/today-edit.mjs';
 import { readWeek, writeWeek, addOutcome, editOutcome, tickOutcome, removeOutcome, carryOutcome, dropOutcome, linkProject, weekView, noteBoxes } from './lib/week.mjs';
@@ -400,7 +400,7 @@ async function todayPayload() {
   const s = await todayState(), now = Date.now();
   return { on: true, running: startPlan.running(), model: TODAY_MODEL, hour: TODAY_HOUR, read: TODAY_READ, focus: s.focus,
     hours: { start: TODAY_HOURS.start, end: TODAY_HOURS.end }, next: nextAuto({ now, hour: TODAY_HOUR, hours: TODAY_HOURS, state: s }),
-    last: s.last, plan: s.plan };
+    last: s.last, plan: hideExcludedProjects(s.plan, EXCLUDE) };
 }
 // Background tasks' progress: the tail of each listed task's output file, attached in place.
 // Agent tasks are left out: a subagent's progress is its own activity feed.

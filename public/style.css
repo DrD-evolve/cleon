@@ -1163,6 +1163,7 @@ main.backdrop [data-panel="knowledge"] #km-legend em { display: none; } /* the m
 /* a box with 2-3 tasks: one line per task (ref, title, project), stacked; across it is as tall as its rows, down it keeps its time height and clips */
 .tdy-blk.multi { flex-direction: column; align-items: stretch; gap: 2px; padding: 3px 5px; }
 .tdy-across .tdy-blk.multi { height: calc(6px + var(--n) * 20px); }
+.tdy-across .tdy-blk.multi.squeeze { height: 28px; padding-top: 4px; }
 .tdy-down .tdy-blk.multi { align-items: stretch; white-space: nowrap; }
 .tdy-row { display: flex; align-items: center; gap: 6px; height: 18px; min-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 18px; }
 .tdy-rref { font: var(--fs-11) var(--data); color: var(--c); flex: none; }

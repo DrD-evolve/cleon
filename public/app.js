@@ -1854,6 +1854,7 @@ function todayBlock(i, focus, byId) {
   if (i.tasks?.length > 1) {
     // Two or three tasks at once: one line each (ref, title, project), stacked in the box.
     e.classList.add('multi'); e.style.setProperty('--n', i.tasks.length);
+    if (i.lanes > 1) e.classList.add('squeeze'); // sharing lanes (a meeting over it): one lane tall across, the hover lists every task
     for (const t of i.tasks) {
       const row = tEl('span', 'tdy-row');
       if (t.ref) row.append(tEl('span', 'tdy-rref', t.ref));
@@ -1873,7 +1874,7 @@ function todayBlock(i, focus, byId) {
 function todayTrack(l, axis, size) {
   const track = tEl('div', `tdy-track tdy-${axis}`), focus = todayFocus();
   track.style.setProperty('--rows', Math.max(1, ...l.items.map(i => i.lane + 1)));
-  track.style.setProperty('--tall', Math.max(0, ...l.items.map(i => (i.tasks?.length > 1 ? i.tasks.length : 0)))); // across: the track grows to fit the tallest multi-task box
+  track.style.setProperty('--tall', Math.max(0, ...l.items.map(i => (i.tasks?.length > 1 && i.lanes === 1 ? i.tasks.length : 0)))); // across: the track grows to fit the tallest multi-task box
   track.style[axis === 'across' ? 'width' : 'height'] = `${size}px`;
   for (const t of l.ticks) {
     const e = tEl('div', 'tdy-hour');
@@ -1966,7 +1967,7 @@ function todayDetail(plan, l, ribbon) {
     if (ribbon) { commandPanel('today'); return; }
     const rail = document.querySelector('#today-panel .tdy-rail');
     rail?.scrollIntoView({ block: 'nearest' });
-    rail?.querySelector('button:not(:disabled)')?.focus();
+    rail?.querySelector('button[data-mode="add"]:not(:disabled), button[data-mode="fill"]:not(:disabled)')?.focus(); // never a Put that would swap the task out
   }, { title: full ? `A box holds at most ${MAX_TASKS} tasks` : alone ? 'A focus task stays alone in its box' : ribbon ? 'Open the Today panel to choose a task' : 'Choose a task from Didn\'t fit', 'data-k': 'more' });
   more.disabled = going || full || alone;
   acts.append(more);
@@ -2011,7 +2012,7 @@ function todayRail(plan) {
       txt.append(tEl('div', 'tdy-src', todaySource(it.source)), tEl('div', 'tdy-it', it.title), tEl('div', 'tdy-is', todayItemSub(it)));
       const mode = box ? putMode(box, it, plan) : null, why = typeof mode === 'object' && mode ? mode.reason : null;
       const put = todayButton('put', box ? `${mode === 'add' || (why && boxItems(box).length > 1 && why.startsWith('a box holds at most')) ? 'Add to' : 'Put at'} ${hm(box.start)}` : 'Put here', () => todayPost('/api/today/put', { box: box.id, item: it.id }, 'put it there'),
-        { title: !box ? 'Select a box first' : why ?? (mode === 'add' ? 'Add this task to the selected box' : 'Put this item in the selected box'), 'data-k': `put:${it.id}` });
+        { title: !box ? 'Select a box first' : why ?? (mode === 'add' ? 'Add this task to the selected box' : 'Put this item in the selected box'), 'data-k': `put:${it.id}`, ...(typeof mode === 'string' ? { 'data-mode': mode } : {}) });
       put.disabled = !box || going || Boolean(why);
       row.append(tEl('i', 'tdy-bar'), txt, put);
       rail.append(row);

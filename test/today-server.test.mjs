@@ -19,9 +19,9 @@ test('with MC_TODAY unset, /api/today says the view is off and Replan starts not
   assert.equal((await fetch(`${base}/api/today/replan`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.example' }, body: '{}' })).status, 403);
 });
 
-test('with MC_TODAY unset, putting, clearing, adding, moving or removing a box is refused, and only same-origin JSON posts get that far', async () => {
+test('with MC_TODAY unset, putting, clearing, adding, taking from, moving or removing a box is refused, and only same-origin JSON posts get that far', async () => {
   const post = (path, body, origin = base) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
-  for (const path of ['/api/today/put', '/api/today/clear', '/api/today/add', '/api/today/move', '/api/today/remove']) {
+  for (const path of ['/api/today/put', '/api/today/clear', '/api/today/add', '/api/today/take', '/api/today/move', '/api/today/remove']) {
     const r = await post(path, { box: 'b1', item: 'linear:ACME-1', start: 600, end: 630 });
     assert.equal(r.status, 409, path);
     assert.match((await r.json()).reason, /the Today view is off/);
@@ -40,7 +40,7 @@ test('with MC_TODAY unset, setting the focus is refused, and only same-origin JS
 test('the focus route sits behind the same guards as the other Today routes, including the 409 while a planner run is going', async () => {
   const { readFile } = await import('node:fs/promises');
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const guarded = src.slice(src.indexOf("if (['put', 'clear', 'add', 'move', 'remove', 'focus']"));
+  const guarded = src.slice(src.indexOf("if (['put', 'clear', 'add', 'take', 'move', 'remove', 'focus']"));
   const run = guarded.indexOf("if (startPlan.running()) return json(res, { ok: false, reason: 'a planner run is going;");
   const branch = guarded.indexOf("if (act === 'focus')");
   assert.ok(run > 0 && branch > run, 'the run check comes before the focus branch');
@@ -61,7 +61,7 @@ test('with MC_TODAY unset, setting an age limit or states is refused the same wa
 test('the focus route takes projects, age and states, each optional, one required; limits are checked and saved with the focus after the awaited read', async () => {
   const { readFile } = await import('node:fs/promises');
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/\r?\n/g, '\n');
-  const guarded = src.slice(src.indexOf("if (['put', 'clear', 'add', 'move', 'remove', 'focus']"));
+  const guarded = src.slice(src.indexOf("if (['put', 'clear', 'add', 'take', 'move', 'remove', 'focus']"));
   const focus = guarded.slice(guarded.indexOf("if (act === 'focus')"), guarded.indexOf("const r = act === 'put'"));
   assert.match(focus, /\['projects', 'age', 'states'\]\.some\(k => body\[k\] !== undefined\)\) return json\(res, \{ ok: false, reason: [^}]*\}, 400\)/, 'none of the three is a 400');
   assert.match(focus, /await todayCandidates\(\)[\s\S]*if \(startPlan\.running\(\)\)[\s\S]*setFocus\([\s\S]*setLimits\([^)]*availableStates\)[\s\S]*today = \{ \.\.\.today, focus: f\.focus \}[\s\S]*await saveToday\(\);\n\s*todayCandidates\.invalidate\(\)/,

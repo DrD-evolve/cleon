@@ -1222,6 +1222,19 @@ button.tdy-blk:hover { border-color: var(--text); }
 .tdy-dtitle { font-weight: 600; font-size: var(--fs-13); overflow-wrap: anywhere; }
 .tdy-dtime, .tdy-src, .tdy-hint, .tdy-is { font: var(--fs-11) var(--data); color: var(--muted); overflow-wrap: anywhere; }
 .tdy-why { color: var(--text); overflow-wrap: anywhere; }
+.tdy-task { display: flex; flex-direction: column; gap: 3px; border-left: 3px solid var(--accent); padding: 3px 0 3px 8px; margin: 2px 0; }
+.tdy-task:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.tdy-thead { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font: var(--fs-12) var(--ui); overflow-wrap: anywhere; }
+.tdy-tid { font: var(--fs-11) var(--data); color: var(--accent); }
+.tdy-tmeta { font: var(--fs-11) var(--data); color: var(--muted); overflow-wrap: anywhere; }
+.tdy-tproj { color: var(--text); }
+.tdy-open { display: none; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tdy-task:hover .tdy-open, .tdy-task:focus-within .tdy-open { display: flex; }
+.tdy-open button { color: var(--accent); border: 1px solid var(--accent); background: transparent; border-radius: var(--radius); padding: 2px 8px; font: var(--fs-11) var(--data); cursor: pointer; }
+.tdy-open button:hover { box-shadow: 0 0 8px var(--accent); }
+.tdy-open button:disabled { opacity: .5; }
+.tdy-tpath { font: var(--fs-11) var(--data); color: var(--muted); overflow-wrap: anywhere; }
+.tdy-tlink { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: var(--fs-11) var(--data); color: var(--muted); overflow-wrap: anywhere; }
 .tdy-dacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
 .tdy-note.bad { color: var(--danger); border: 1px solid var(--danger); border-radius: var(--radius); padding: 3px 8px; font: var(--fs-11) var(--data); overflow-wrap: anywhere; }
 .tdy-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }

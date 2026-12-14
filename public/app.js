@@ -6,7 +6,7 @@ import { PAL, onPalette, catColor, PMAP_STATE, pmapState, KM_SRC, KM_HOW, kmStat
 import { rankCommands } from '/command-rank.mjs';
 import { radialLayout, placeLabels, placeTags, inwardSpots, aroundSpots, sectorBounds, LABEL_PAD } from '/radial-layout.mjs';
 import { defaultPlacement, clampRect, clampRects, dragRect, resizeRect, readFloatState, writeFloatState, narrowScreen } from '/window-layout.mjs';
-import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
+import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
 import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex } from '/knowledge-panel.mjs';
@@ -1845,7 +1845,7 @@ function todayLimits(going) {
   }
   return box;
 }
-function todayBlock(i, focus) {
+function todayBlock(i, focus, byId) {
   const box = i.tone !== 'meeting', mine = box && i.boxId === td.sel;
   const e = tEl(box ? 'button' : 'div', `tdy-blk tone-${i.tone}${i.tentative ? ' tent' : ''}${i.past ? ' past' : ''}${i.done ? ' done' : ''}${mine ? ' sel' : ''}${focus?.box.id === i.boxId && box ? ' live' : ''}`);
   if (box) { e.type = 'button'; e.setAttribute('aria-pressed', String(mine)); e.dataset.k = `box:${i.boxId}`; e.onclick = () => todaySelect(i.boxId); }
@@ -1853,7 +1853,8 @@ function todayBlock(i, focus) {
   e.append(tEl('span', 'tdy-t', i.title ?? `Open box · ${tDur(tMin(i.start, i.end))}`));
   if (i.late != null) e.append(tEl('span', 'tdy-flag', `${Math.max(1, Math.round(i.late / 60e3))}m past end`));
   if (i.done) e.append(tEl('span', 'tdy-flag', 'done'));
-  e.title = `${hm(i.start)}–${hm(i.end)}${i.tentative ? ' · tentative' : ''}${i.title ? ` · ${i.title}` : ''}`;
+  const project = i.itemId ? byId?.get(i.itemId)?.project : null;
+  e.title = `${hm(i.start)}–${hm(i.end)}${i.tentative ? ' · tentative' : ''}${i.title ? ` · ${i.title}` : ''}${project ? ` · ${project}` : ''}`;
   if (box && !i.clipEnd) e.append(tEl('span', 'tdy-grip', null, { 'aria-hidden': 'true' })); // the end edge: drag it to resize
   return e;
 }
@@ -1867,7 +1868,8 @@ function todayTrack(l, axis, size) {
     if (t.label) e.append(tEl('span', null, String(t.hour).padStart(2, '0')));
     track.append(e);
   }
-  for (const i of l.items) track.append(todayBlock(i, focus));
+  const byId = todayItems(state.today?.plan);
+  for (const i of l.items) track.append(todayBlock(i, focus, byId));
   if (l.now) { const n = tEl('div', 'tdy-now', null, { title: `Now ${hm(l.now.at)}` }); n.style.setProperty('--p', l.now.pos); track.append(n); }
   return track;
 }
@@ -1875,6 +1877,44 @@ function todayBands(l) {
   if (!l.bands.length) return null;
   const row = tEl('div', 'tdy-bands');
   for (const b of l.bands) row.append(tEl('span', `tdy-band${b.tentative ? ' tent' : ''}`, `All day: ${b.title}`));
+  return row;
+}
+// The selected box's task: its id, title, project and source; with a project folder, hovering or focusing the row shows
+// the three open buttons and the path; a Linear project with no folder can be linked to one here. Plain text throughout.
+function todayTask(box, it, going) {
+  const row = tEl('div', 'tdy-task', null, { tabindex: '0', 'data-k': 'task' });
+  const tp = taskProject(it, { projects: state.projects ?? [], links: td.week?.links ?? {} });
+  const head = tEl('div', 'tdy-thead');
+  if (it?.ref) head.append(tEl('span', 'tdy-tid', it.ref));
+  if (it?.title) head.append(tEl('span', 'tdy-ttitle', it.title));
+  const meta = tEl('div', 'tdy-tmeta');
+  if (tp.name) meta.append(tEl('span', 'tdy-tproj', `▣ ${tp.name}`), ' · ');
+  meta.append(todaySource(box.source));
+  row.append(...(head.childNodes.length ? [head] : []), meta);
+  if (tp.path) {
+    const open = tEl('div', 'tdy-open');
+    for (const [app, label, title] of [['herdr', '▸ herdr', 'Focus the herdr pane in this folder, or add it as a workspace with Claude to your herdr window (the default session), opening one if none is open'],
+      ['bash', '▸ bash', 'Open Git Bash in this folder, running Claude Code'], ['vscode', '▸ VS Code', 'Open this folder in VS Code']]) {
+      const b = tEl('button', null, label, { type: 'button', 'data-app': app, 'data-k': `task-open:${app}`, title });
+      b.onclick = () => pmapOpen({ name: tp.folder, path: tp.path }, app, b, { toast });
+      open.append(b);
+    }
+    open.append(tEl('span', 'tdy-tpath', tp.path));
+    row.append(open);
+  } else if (tp.why) row.title = tp.why;
+  if (tp.linked) {
+    const un = todayButton('', 'Unlink', () => weekPost('link', { project: tp.name, folder: null }, 'unlink the project'), { 'data-k': 'task-unlink' });
+    un.disabled = going;
+    const line = tEl('div', 'tdy-tlink', `linked to ${tp.folder}`);
+    line.append(un);
+    row.append(line);
+  } else if (tp.canLink && td.folders.length) {
+    const sel = tEl('select', 'tdy-wk-proj', null, { 'aria-label': 'Link to folder', 'data-k': 'task-link', title: `Open ${tp.name} in one of this machine's project folders` });
+    for (const n of ['', ...td.folders]) sel.append(tEl('option', null, n || 'Link to folder…', { value: n }));
+    sel.disabled = going;
+    sel.onchange = () => { if (sel.value) weekPost('link', { project: tp.name, folder: sel.value }, 'link the project'); };
+    row.append(sel);
+  }
   return row;
 }
 // The selected box: what it is, why it is there, and what you can do with it. Plain text throughout.
@@ -1888,7 +1928,7 @@ function todayDetail(plan, l, ribbon) {
   d.append(tEl('div', 'tdy-dtitle', it?.title ?? (box.itemId ? null : box.title) ?? 'Open box'), tEl('div', 'tdy-dtime', `${hm(box.start)}–${hm(box.end)} · ${tDur(tMin(box.start, box.end))}${box.by === 'you' ? ' · set by you' : ''}`));
   if (box.why) d.append(tEl('div', 'tdy-why', box.why));
   if (box.locked) d.append(tEl('div', 'tdy-src', 'Locked: Replan keeps this box.'));
-  if (box.itemId) d.append(tEl('div', 'tdy-src', todaySource(box.source)));
+  if (box.itemId) d.append(todayTask(box, it, going));
   const acts = tEl('div', 'tdy-dacts');
   if (box.itemId) {
     const c = todayButton('', 'Clear box', () => todayPost('/api/today/clear', { box: box.id }, 'clear the box'), { title: 'Send its item back to Didn\'t fit', 'data-k': 'clear' });

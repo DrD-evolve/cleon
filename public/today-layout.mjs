@@ -155,3 +155,16 @@ export function splitNotices(alerts, focus) {
 export function seenAfter(keys, held, seen) {
   return new Set([...keys].filter(k => !held.has(k) || Boolean(seen?.has(k))));
 }
+
+// Pure: the project folder of a box's task. `projects` is the Projects poll ([{ name, path }], excluded folders never listed);
+// `links` is the week's project-to-folder links. A link to a folder not listed is ignored; otherwise the folder whose name
+// matches the project's name ignoring case (the drift line's rule). `canLink`: a Linear task with a project and no folder.
+export function taskProject(item, { projects = [], links = {} } = {}) {
+  const name = typeof item?.project === 'string' && item.project ? item.project : null;
+  if (!name) return { name: null, folder: null, path: null, linked: false, why: 'no project', canLink: false };
+  const by = n => projects.find(p => p.name === n);
+  const linkedTo = links?.[name] ? by(links[name]) : null;
+  const hit = linkedTo ?? projects.find(p => p.name.toLowerCase() === name.toLowerCase()) ?? null;
+  return { name, folder: hit?.name ?? null, path: hit?.path ?? null, linked: Boolean(linkedTo), why: hit ? null : `no folder named ${name}`,
+    canLink: !hit && item.source === 'linear' };
+}

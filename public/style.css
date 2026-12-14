@@ -1148,7 +1148,7 @@ main.backdrop [data-panel="knowledge"] #km-legend em { display: none; } /* the m
   background: color-mix(in srgb, var(--muted) 14%, var(--bg)); }
 .tdy-band.tent, .tone-meeting.tent { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 18%, var(--bg)) 0 6px, var(--bg) 6px 12px); }
 .tdy-track { position: relative; }
-.tdy-across { height: calc(22px + var(--rows) * 30px); }
+.tdy-across { height: calc(22px + max(var(--rows) * 30px, var(--tall, 0) * 20px + 8px)); }
 .tdy-hour { position: absolute; pointer-events: none; }
 .tdy-hour span { font: var(--fs-11) var(--data); color: var(--muted); padding: 2px 0 0 4px; display: block; }
 .tdy-across .tdy-hour { left: calc(var(--p) * 1px); top: 0; bottom: 0; border-left: 1px solid var(--line); }
@@ -1160,6 +1160,13 @@ main.backdrop [data-panel="knowledge"] #km-legend em { display: none; } /* the m
 .tdy-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tdy-across .tdy-blk { left: calc(var(--p) * 1px); width: calc(var(--l) * 1px - 2px); top: calc(22px + var(--lane) * 30px); height: 28px; }
 .tdy-down .tdy-blk { top: calc(var(--p) * 1px + 1px); height: calc(var(--l) * 1px - 2px); left: calc(34px + var(--lane) / var(--lanes) * (100% - 34px)); width: calc((100% - 34px) / var(--lanes) - 2px); align-items: flex-start; padding-top: 3px; white-space: normal; line-height: 1.25; }
+/* a box with 2-3 tasks: one line per task (ref, title, project), stacked; across it is as tall as its rows, down it keeps its time height and clips */
+.tdy-blk.multi { flex-direction: column; align-items: stretch; gap: 2px; padding: 3px 5px; }
+.tdy-across .tdy-blk.multi { height: calc(6px + var(--n) * 20px); }
+.tdy-down .tdy-blk.multi { align-items: stretch; white-space: nowrap; }
+.tdy-row { display: flex; align-items: center; gap: 6px; height: 18px; min-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 18px; }
+.tdy-rref { font: var(--fs-11) var(--data); color: var(--c); flex: none; }
+.tdy-rproj { font: var(--fs-11) var(--data); color: var(--muted); margin-left: auto; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .tone-meeting { --c: var(--muted); color: var(--muted); background: color-mix(in srgb, var(--muted) 22%, var(--bg)); }
 .tone-due { --c: var(--working); }
 .tone-ready { --c: var(--accent); }
@@ -1228,6 +1235,11 @@ button.tdy-blk:hover { border-color: var(--text); }
 .tdy-tid { font: var(--fs-11) var(--data); color: var(--accent); }
 .tdy-tmeta { font: var(--fs-11) var(--data); color: var(--muted); overflow-wrap: anywhere; }
 .tdy-tproj { color: var(--text); }
+.tdy-tag { font: var(--fs-11) var(--data); border: 1px solid currentColor; border-radius: var(--radius); padding: 0 5px; }
+.tdy-tag.orch { color: var(--ok); }
+.tdy-tag.solo { color: var(--working); }
+.tdy-x { margin-left: auto; padding: 0 7px; line-height: 18px; color: var(--muted); }
+.tdy-x:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
 .tdy-open { display: none; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tdy-task:hover .tdy-open, .tdy-task:focus-within .tdy-open { display: flex; }
 .tdy-open button { color: var(--accent); border: 1px solid var(--accent); background: transparent; border-radius: var(--radius); padding: 2px 8px; font: var(--fs-11) var(--data); cursor: pointer; }

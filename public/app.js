@@ -6,7 +6,7 @@ import { PAL, onPalette, catColor, PMAP_STATE, pmapState, KM_SRC, KM_HOW, kmStat
 import { rankCommands } from '/command-rank.mjs';
 import { radialLayout, placeLabels, placeTags, inwardSpots, aroundSpots, sectorBounds, LABEL_PAD } from '/radial-layout.mjs';
 import { defaultPlacement, clampRect, clampRects, dragRect, resizeRect, readFloatState, writeFloatState, narrowScreen } from '/window-layout.mjs';
-import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
+import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject, boxItems, pairable, putMode, MAX_TASKS, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
 import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex } from '/knowledge-panel.mjs';
@@ -1851,17 +1851,29 @@ function todayBlock(i, focus, byId) {
   const e = tEl(box ? 'button' : 'div', `tdy-blk tone-${i.tone}${i.tentative ? ' tent' : ''}${i.past ? ' past' : ''}${i.done ? ' done' : ''}${mine ? ' sel' : ''}${focus?.box.id === i.boxId && box ? ' live' : ''}`);
   if (box) { e.type = 'button'; e.setAttribute('aria-pressed', String(mine)); e.dataset.k = `box:${i.boxId}`; e.onclick = () => todaySelect(i.boxId); }
   e.style.setProperty('--p', i.pos); e.style.setProperty('--l', i.len); e.style.setProperty('--lane', i.lane); e.style.setProperty('--lanes', i.lanes);
-  e.append(tEl('span', 'tdy-t', i.title ?? `Open box · ${tDur(tMin(i.start, i.end))}`));
+  if (i.tasks?.length > 1) {
+    // Two or three tasks at once: one line each (ref, title, project), stacked in the box.
+    e.classList.add('multi'); e.style.setProperty('--n', i.tasks.length);
+    for (const t of i.tasks) {
+      const row = tEl('span', 'tdy-row');
+      if (t.ref) row.append(tEl('span', 'tdy-rref', t.ref));
+      row.append(tEl('span', 'tdy-t', t.title ?? t.id));
+      if (t.project) row.append(tEl('span', 'tdy-rproj', t.project));
+      e.append(row);
+    }
+  } else e.append(tEl('span', 'tdy-t', i.title ?? `Open box · ${tDur(tMin(i.start, i.end))}`));
   if (i.late != null) e.append(tEl('span', 'tdy-flag', `${Math.max(1, Math.round(i.late / 60e3))}m past end`));
   if (i.done) e.append(tEl('span', 'tdy-flag', 'done'));
   const project = i.itemId ? byId?.get(i.itemId)?.project : null;
-  e.title = `${hm(i.start)}–${hm(i.end)}${i.tentative ? ' · tentative' : ''}${i.title ? ` · ${i.title}` : ''}${project ? ` · ${project}` : ''}`;
+  e.title = i.tasks?.length > 1 ? `${hm(i.start)}–${hm(i.end)} · ${i.tasks.length} tasks at once${i.tasks.map(t => `\n${t.ref ? `${t.ref} · ` : ''}${t.title ?? t.id}${t.project ? ` · ${t.project}` : ''}`).join('')}`
+    : `${hm(i.start)}–${hm(i.end)}${i.tentative ? ' · tentative' : ''}${i.title ? ` · ${i.title}` : ''}${project ? ` · ${project}` : ''}`;
   if (box && !i.clipEnd) e.append(tEl('span', 'tdy-grip', null, { 'aria-hidden': 'true' })); // the end edge: drag it to resize
   return e;
 }
 function todayTrack(l, axis, size) {
   const track = tEl('div', `tdy-track tdy-${axis}`), focus = todayFocus();
   track.style.setProperty('--rows', Math.max(1, ...l.items.map(i => i.lane + 1)));
+  track.style.setProperty('--tall', Math.max(0, ...l.items.map(i => (i.tasks?.length > 1 ? i.tasks.length : 0)))); // across: the track grows to fit the tallest multi-task box
   track.style[axis === 'across' ? 'width' : 'height'] = `${size}px`;
   for (const t of l.ticks) {
     const e = tEl('div', 'tdy-hour');
@@ -1891,6 +1903,16 @@ function todayTask(box, it, going) {
   const meta = tEl('div', 'tdy-tmeta');
   if (tp.name) meta.append(tEl('span', 'tdy-tproj', `▣ ${tp.name}`), ' · ');
   meta.append(todaySource(box.source));
+  if (box.kind === 'work' && it) {
+    const orch = pairable(it);
+    meta.append(' · ', tEl('span', `tdy-tag ${orch ? 'orch' : 'solo'}`, orch ? 'orchestrate' : 'focus', { title: orch ? 'Ready to hand to orchestration: it can share a box with other ready tasks' : 'Needs your own focus: it stays alone in its box' }));
+  }
+  if (it) {
+    const out = todayButton('tdy-x', '✕', () => todayPost('/api/today/take', { box: box.id, item: it.id }, 'take the task out'),
+      { title: 'Take this task out of the box; it goes back to Didn\'t fit', 'aria-label': `Take ${it.title ?? 'this task'} out of the box`, 'data-k': `take:${it.id}` });
+    out.disabled = going;
+    head.append(out);
+  }
   row.append(...(head.childNodes.length ? [head] : []), meta);
   if (tp.path) {
     const open = tEl('div', 'tdy-open');
@@ -1924,12 +1946,12 @@ function todayDetail(plan, l, ribbon) {
   const d = tEl('div', 'tdy-detail');
   if (td.msg) d.append(tEl('div', 'tdy-note bad', td.msg, { role: 'alert' }));
   if (!box) { if (!ribbon) d.append(tEl('div', 'tdy-hint', 'Select a box in the day plan to see why it is there, then clear it or put an item from Didn\'t fit in it.')); return d.childNodes.length ? d : null; }
-  const it = box.itemId ? todayItems(plan).get(box.itemId) : null;
+  const byId = todayItems(plan), ids = boxItems(box), it = box.itemId ? byId.get(box.itemId) : null;
   const going = state.today.running || td.busy;
-  d.append(tEl('div', 'tdy-dtitle', it?.title ?? (box.itemId ? null : box.title) ?? 'Open box'), tEl('div', 'tdy-dtime', `${hm(box.start)}–${hm(box.end)} · ${tDur(tMin(box.start, box.end))}${box.by === 'you' ? ' · set by you' : ''}`));
+  d.append(tEl('div', 'tdy-dtitle', ids.length > 1 ? `${ids.length} tasks at once` : it?.title ?? (box.itemId ? null : box.title) ?? 'Open box'), tEl('div', 'tdy-dtime', `${hm(box.start)}–${hm(box.end)} · ${tDur(tMin(box.start, box.end))}${box.by === 'you' ? ' · set by you' : ''}`));
   if (box.why) d.append(tEl('div', 'tdy-why', box.why));
   if (box.locked) d.append(tEl('div', 'tdy-src', 'Locked: Replan keeps this box.'));
-  if (box.itemId) d.append(todayTask(box, it, going));
+  for (const id of ids) d.append(todayTask(box, byId.get(id), going));
   const acts = tEl('div', 'tdy-dacts');
   if (box.itemId) {
     const c = todayButton('', 'Clear box', () => todayPost('/api/today/clear', { box: box.id }, 'clear the box'), { title: 'Send its item back to Didn\'t fit', 'data-k': 'clear' });
@@ -1939,8 +1961,17 @@ function todayDetail(plan, l, ribbon) {
   const rm = todayButton('', 'Remove box', () => todayPost('/api/today/remove', { box: box.id }, 'remove the box'), { title: 'Delete this box; its item goes back to the list of what did not fit', 'data-k': 'remove' });
   rm.disabled = going;
   acts.append(rm);
-  if (ribbon) acts.append(todayButton('', 'Put another…', () => commandPanel('today'), { title: 'Open the Today panel to choose an item', 'data-k': 'more' }));
+  const full = ids.length >= MAX_TASKS, alone = ids.some(id => !pairable(byId.get(id)));
+  const more = todayButton('', full ? `Add a task (${ids.length} of ${MAX_TASKS})` : 'Add a task', () => {
+    if (ribbon) { commandPanel('today'); return; }
+    const rail = document.querySelector('#today-panel .tdy-rail');
+    rail?.scrollIntoView({ block: 'nearest' });
+    rail?.querySelector('button:not(:disabled)')?.focus();
+  }, { title: full ? `A box holds at most ${MAX_TASKS} tasks` : alone ? 'A focus task stays alone in its box' : ribbon ? 'Open the Today panel to choose a task' : 'Choose a task from Didn\'t fit', 'data-k': 'more' });
+  more.disabled = going || full || alone;
+  acts.append(more);
   d.append(acts);
+  if (ids.length) d.append(tEl('div', 'tdy-hint', `Up to ${MAX_TASKS} ready tasks can share a box. Put one from Didn't fit here, or drag it onto the box. A focus task needs a box of its own.`));
   return d;
 }
 // The Add box form: start time, length and an optional title. Its values live in td.form so a redraw keeps what was typed.
@@ -1978,9 +2009,10 @@ function todayRail(plan) {
       const row = tEl('div', `tdy-item tone-${it.source === 'outcome' ? 'outcome' : it.kind === 'due' ? 'due' : it.kind === 'ready' ? 'ready' : 'opportunity'}`), txt = tEl('div', 'tdy-itext');
       row.dataset.item = it.id;
       txt.append(tEl('div', 'tdy-src', todaySource(it.source)), tEl('div', 'tdy-it', it.title), tEl('div', 'tdy-is', todayItemSub(it)));
-      const put = todayButton('put', box ? `Put at ${hm(box.start)}` : 'Put here', () => todayPost('/api/today/put', { box: box.id, item: it.id }, 'put it there'),
-        { title: box ? 'Put this item in the selected box' : 'Select a box first', 'data-k': `put:${it.id}` });
-      put.disabled = !box || going;
+      const mode = box ? putMode(box, it, plan) : null, why = typeof mode === 'object' && mode ? mode.reason : null;
+      const put = todayButton('put', box ? `${mode === 'add' ? 'Add to' : 'Put at'} ${hm(box.start)}` : 'Put here', () => todayPost('/api/today/put', { box: box.id, item: it.id }, 'put it there'),
+        { title: !box ? 'Select a box first' : why ?? (mode === 'add' ? 'Add this task to the selected box' : 'Put this item in the selected box'), 'data-k': `put:${it.id}` });
+      put.disabled = !box || going || Boolean(why);
       row.append(tEl('i', 'tdy-bar'), txt, put);
       rail.append(row);
     }
@@ -2006,7 +2038,7 @@ function drawTodayRibbon(force) {
   const ribbon = $('#today-ribbon'), t = state.today, plan = t.plan;
   const w = Math.max(680, ribbon.clientWidth - 52), l = dayLayout({ plan, hours: todayHours(), axis: 'across', size: w, now: Date.now(), open: todayOpen(), done: todayDone() });
   const key = JSON.stringify([w, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.past, i.done, i.late == null ? null : Math.round(i.late / 6e4)]),
-    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, plan?.free, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), td.pick, td.avail, td.availStates, t.focus, weekKey()]);
+    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, plan?.free, t.last?.at, todayFocus()?.until, plan?.boxes.map(boxItems), td.pick, td.avail, td.availStates, t.focus, weekKey()]);
   if (!force && key === td.keys.ribbon) return moveNow(ribbon, l);
   td.keys.ribbon = key;
   const scroll = tEl('div', 'tdy-scroll'), x = ribbon.querySelector('.tdy-scroll')?.scrollLeft ?? 0;
@@ -2023,7 +2055,7 @@ function drawTodayPanel(force) {
   const perHour = Math.max(TODAY_HOUR_PX[0], Math.min(TODAY_HOUR_PX[1], Math.floor((host.clientHeight - 130) / n))), size = perHour * n;
   const l = dayLayout({ plan, hours, axis: todayAxis, size, now: Date.now(), open: todayOpen(), done: todayDone() });
   const key = JSON.stringify([down, size, l.empty, l.stale, l.now != null, l.bands.map(b => b.title), l.items.map(i => [i.id, i.title, i.tone, i.pos, i.len, i.lane, i.lanes, i.past, i.done, i.late == null ? null : Math.round(i.late / 6e4)]),
-    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(b => b.itemId), plan?.dropped?.length, td.pick, td.avail, td.availStates, t.focus, weekKey()]);
+    td.sel, td.armed, td.busy, td.msg, t.running, plan?.edited, plan?.generatedAt, t.last?.at, todayFocus()?.until, plan?.boxes.map(boxItems), plan?.dropped?.length, td.pick, td.avail, td.availStates, t.focus, weekKey()]);
   if (!force && key === td.keys.panel) return moveNow(host, l);
   td.keys.panel = key;
   const main = tEl('div', `tdy-main${down ? ' has-line' : ''}`), side = tEl('div', 'tdy-side');

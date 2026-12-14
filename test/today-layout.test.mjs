@@ -452,3 +452,9 @@ test('the page and lib agree on boxItems, pairable and putMode for the same case
   }
   assert.deepEqual([...seen].sort(), ['a box holds at most 3 tasks', 'a focus task gets a box of its own', 'add', 'fill', 'swap']);
 });
+
+test('a multi-task box is late past its end while any of its tasks is open, not only the first', () => {
+  const p = multiPlan();
+  assert.ok(L(p, { now: at(12), open: new Set(['linear:R-3']) }).items[0].late > 0);
+  assert.equal(L(p, { now: at(12), open: new Set() }).items[0].late, null);
+});

@@ -96,7 +96,7 @@ export function dayLayout({ plan, hours, axis = 'across', size, now, open = null
     const len = Math.max(MIN_LEN, at(b.ce) - at(b.cs)), pos = Math.max(0, Math.min(at(b.cs), Math.max(0, px - len)));
     out.items.push({ id: b.id, boxId: b.boxId, tone: b.tone, itemId: b.itemId, title: b.title, start: b.cs, end: b.ce, boxStart: b.start, boxEnd: b.end, pos, len,
       tasks: b.tasks ?? [], lane: b.lane, lanes: b.lanes, tentative: b.tentative, clipStart: b.clipStart, clipEnd: b.clipEnd,
-      past: b.ce <= now, done: Boolean(b.done), late: b.work && !b.done && open && b.end <= now && open.has(b.itemId) ? now - b.end : null });
+      past: b.ce <= now, done: Boolean(b.done), late: b.work && !b.done && open && b.end <= now && (b.tasks ?? []).some(t => open.has(t.id)) ? now - b.end : null });
   }
   out.items.sort((a, b) => a.start - b.start || (a.tone === 'meeting' ? 0 : 1) - (b.tone === 'meeting' ? 0 : 1));
   return out;

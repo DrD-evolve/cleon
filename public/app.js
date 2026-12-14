@@ -1584,7 +1584,7 @@ async function pollWeek() {
 }
 // Posts go through todayPost (its refusal shows in the detail line and a toast, then both are polled again).
 const weekPost = (act, body, what) => todayPost(`/api/week/${act}`, body, what);
-const weekKey = () => JSON.stringify([td.week, wk.edit?.id, td.drift, td.folders]);
+const weekKey = () => JSON.stringify([td.week, wk.edit?.id, td.drift, td.folders, td.sel ? state.projects.map(p => p.path) : null]);
 // Today's drift line: the server's text, drawn with textContent only. Spend, not time.
 function driftLine() {
   const d = td.drift;
@@ -1698,6 +1698,7 @@ function todaySelect(id) {
   td.sel = td.sel === id ? null : id;
   td.msg = '';
   renderToday(true);
+  if (td.sel) tick.slow(); // the box detail matches its task's project to the repo list, which is read while a box is selected
 }
 async function todayPost(path, body, what) {
   if (td.busy) return;
@@ -4692,12 +4693,12 @@ async function poll() {
   pollTaskTiles();
 }
 // Hidden, only GitHub is read (its review requests are a notice). The repo list (a git scan) is read only while a
-// panel that shows it is on the board: Side, and the Knowledge map's hubs.
+// panel that shows it is on the board: Side, the Knowledge map's hubs, and Today's box detail while a box is selected.
 async function pollSlow() {
-  const hid = document.hidden, projs = !hid && (isOpen('side') || isOpen('knowledge'));
+  const hid = document.hidden, projs = !hid && (isOpen('side') || isOpen('knowledge') || (todayOn() && td.sel != null));
   const [projects, linear, github] = await Promise.all([projs ? api('/api/projects') : null, hid ? null : api('/api/linear'), api('/api/github')]);
   Object.assign(state, { github, ...(projs ? { projects: projects ?? [] } : {}), ...(hid ? {} : { linear }) });
-  if (projs) renderProjects();
+  if (projs) { renderProjects(); if (td.sel) renderToday(); }
   if (!hid) renderLinear();
   renderGithub(); renderFlows(); renderStats();
   if (projs) { kmRequest(); kpGit(); } // the map's hubs and the side panel's project show git state

@@ -618,7 +618,7 @@ function oldPrompt({ now, hours, input, busy = [] }) {
 6. "why" is one plain sentence of at most ${TEXT_MAX} characters of your own: no quotes from the data, no markup.${taken}
 
 Reply with only this JSON: no prose and no code fence.
-{"meetings":[{"subject":"<subject>","start":"<start.dateTime>","end":"<end.dateTime>","timeZone":"<start.timeZone>","tentative":false}],"boxes":[{"kind":"work","ref":"w1","start":"09:00","end":"09:45","why":"<reason>"},{"kind":"work","refs":["w2","w3"],"start":"09:45","end":"10:30","why":"<reason>"},{"kind":"opportunity","ref":"o1","start":"10:00","end":"10:30","why":"<reason>"},{"kind":"opportunity","ref":"e1","title":"<title>","start":"11:00","end":"11:30","why":"<reason>"}],"complete":true}
+{"meetings":[{"subject":"<subject>","start":"<start.dateTime>","end":"<end.dateTime>","timeZone":"<start.timeZone>","tentative":false}],"boxes":[{"kind":"work","ref":"w1","start":"09:00","end":"09:45","why":"<reason>"},{"kind":"opportunity","ref":"o1","start":"10:00","end":"10:30","why":"<reason>"},{"kind":"work","refs":["w2","w3"],"start":"10:30","end":"11:00","why":"<reason>"},{"kind":"opportunity","ref":"e1","title":"<title>","start":"11:00","end":"11:30","why":"<reason>"}],"complete":true}
 Set "complete" to false if you couldn't read every page of calendar results.
 If outlook_calendar_search is not among your tools, reply with only {"error":"no-calendar"} instead.
 
@@ -808,4 +808,12 @@ test('runPlanner: every task of a locked multi-task box leaves the candidates an
   assert.ok(calls[0].prompt.includes('"title":"Item 2"'));
   assert.deepEqual(next.plan.boxes.find(b => b.id === 'b2').itemIds, ids);
   assert.deepEqual(ids.filter(id => !next.plan.items.some(i => i.id === id)), [], 'all three stay in the plan items');
+});
+
+test('the prompt\'s example reply has no two boxes that overlap (rule 3), with or without outcomes', () => {
+  for (const outs of [[], [{ id: 'k', text: 'x' }]]) {
+    const p = todayPrompt({ now: NOW, hours: HOURS, input: { ...input, outs, sent: { ...input.sent, outcomes: outs } } });
+    const ex = JSON.parse(p.split('\n').find(l => l.startsWith('{"meetings"'))).boxes.map(b => [b.start, b.end]).sort();
+    ex.forEach(([s], n) => n && assert.ok(s >= ex[n - 1][1], `${ex[n - 1]} overlaps ${ex[n]}`));
+  }
 });

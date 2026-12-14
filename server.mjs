@@ -1032,7 +1032,7 @@ async function handle(req, res) {
       if (!TODAY_ON) return json(res, { ok: false, reason: TODAY_OFF.reason }, 409);
       const folders = (await projectsShared()).map(p => p.name);
       await weekState();
-      const p = (await todayState()).plan, known = [...(p?.items ?? []), ...(p?.opportunities ?? []), ...(p?.outcomes ?? [])].map(i => i?.project).filter(n => typeof n === 'string' && n);
+      const p = hideExcludedProjects((await todayState()).plan, EXCLUDE), known = [...(p?.items ?? []), ...(p?.opportunities ?? []), ...(p?.outcomes ?? [])].map(i => i?.project).filter(n => typeof n === 'string' && n);
       const r = linkProject(week, body, { folders, exclude: EXCLUDE, known }, Date.now());
       if (!r.ok) return json(res, { ok: false, reason: r.reason }, r.status);
       week = r.state;

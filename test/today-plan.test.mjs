@@ -763,3 +763,9 @@ test('hideExcludedProjects: a saved plan\'s excluded project is nulled on items,
   assert.equal(hideExcludedProjects(null, EXC), null);
   assert.equal(hideExcludedProjects(plan, /^$a/), plan, 'nothing excluded: the same plan');
 });
+
+test('hideExcludedProjects: a project name a path-shaped pattern excludes is hidden, as the planner leaves it out', () => {
+  const plan = { day: DAY, boxes: [], items: [item(1, { project: 'ACME Secret' }), item(2, { project: 'ACME-App' })], opportunities: [], outcomes: [] };
+  const r = hideExcludedProjects(plan, /[\\/]acme secret[\\/]/i);
+  assert.deepEqual(r.items.map(i => i.project), [null, 'ACME-App']);
+});

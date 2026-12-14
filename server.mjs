@@ -1025,14 +1025,15 @@ async function handle(req, res) {
       await saveWeek();
       return json(res, { ok: true });
     }
-    // Link a project of the week's outcomes to one of this machine's project folders (or unlink it). Folders are read before the state is taken, as above.
+    // Link a project of the week's outcomes (or of today's plan) to one of this machine's project folders (or unlink it). Folders are read before the state is taken, as above.
     if (url.pathname === '/api/week/link') {
       const body = await actionBody(req, res);
       if (!body) return;
       if (!TODAY_ON) return json(res, { ok: false, reason: TODAY_OFF.reason }, 409);
       const folders = (await projectsShared()).map(p => p.name);
       await weekState();
-      const r = linkProject(week, body, { folders, exclude: EXCLUDE }, Date.now());
+      const p = (await todayState()).plan, known = [...(p?.items ?? []), ...(p?.opportunities ?? []), ...(p?.outcomes ?? [])].map(i => i?.project).filter(n => typeof n === 'string' && n);
+      const r = linkProject(week, body, { folders, exclude: EXCLUDE, known }, Date.now());
       if (!r.ok) return json(res, { ok: false, reason: r.reason }, r.status);
       week = r.state;
       await saveWeek();

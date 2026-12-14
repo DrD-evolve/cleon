@@ -194,6 +194,22 @@ test('a link is refused for an unknown project, an unlisted folder, an excluded 
   }
 });
 
+test('a known project (one of today\'s plan, not an outcome) links and unlinks; an unknown one is still refused, and an excluded name still is', () => {
+  const s = add(blankWeek(), 'Ship it', 'ACME-App'), known = { ...lctx, known: ['ACME-Linear', 'acme-secret'] };
+  let r = ok(linkProject(s, { project: 'ACME-Linear', folder: 'ACME-alpha' }, known, WED));
+  assert.deepEqual(weekView(r, WED).links, { 'ACME-Linear': 'ACME-alpha' });
+  assert.deepEqual(weekView(r, WED).outcomes.map(o => o.text), ['Ship it'], 'the outcomes are kept');
+  r = ok(linkProject(r, { project: 'ACME-Linear', folder: null }, known, WED));
+  assert.deepEqual(weekView(r, WED).links, {});
+  const no = linkProject(s, { project: 'ACME-Other', folder: 'ACME-alpha' }, known, WED);
+  assert.deepEqual([no.ok, no.status], [false, 409]);
+  assert.equal(linkProject(s, { project: 'ACME-Linear', folder: 'ACME-alpha' }, lctx, WED).ok, false, 'without `known` it is not a project of the week');
+  const ex = linkProject(s, { project: 'acme-secret', folder: 'ACME-alpha' }, known, WED);
+  assert.match(ex.reason, /excluded/);
+  assert.ok(!ex.reason.includes('acme-secret'));
+  assert.equal(linkProject(s, { project: 'ACME-Linear', folder: 'acme-secret-repo' }, known, WED).ok, false, 'an excluded folder too');
+});
+
 test('a project offered from last week can be linked', () => {
   const s = add(blankWeek(), 'Old one', 'ACME-App', WED);
   const r = linkProject(s, { project: 'ACME-App', folder: 'ACME-beta' }, lctx, NEXT);

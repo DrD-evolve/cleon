@@ -21,6 +21,9 @@ await rm(FILE, { force: true });
 await mkdir(join(DIR, 'cat', 'ACME-alpha'), { recursive: true });
 await mkdir(join(DIR, 'cat', 'acme-secret-repo'), { recursive: true });
 await mkdir(join(DIR, 'hidden', 'ACME-hush'), { recursive: true });
+// Today's saved plan, read once on the first link: its projects (a Linear project and an opportunity's folder) may be linked though no outcome names them.
+const TODAY_FILE = fileURLToPath(new URL('../data/today-59483.json', import.meta.url));
+await writeFile(TODAY_FILE, JSON.stringify({ plan: { day: '2026-01-01', items: [{ id: 'linear:ACME-1', source: 'linear', project: 'ACME Linear Project' }], opportunities: [{ id: 'rule:x:1', source: 'rule:x', project: 'ACME-alpha' }], outcomes: [], boxes: [] } }));
 const { server } = await import('../server.mjs');
 const { readWeek, weekOf } = await import('../lib/week.mjs');
 const { folderNames } = await import('../lib/projects.mjs');
@@ -28,7 +31,7 @@ const { EXCLUDE } = await import('../lib/config.mjs');
 
 let base;
 before(() => new Promise(r => server.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
-after(async () => { server.close(); await rm(FILE, { force: true }); await rm(DIR, { recursive: true, force: true }); });
+after(async () => { server.close(); await rm(FILE, { force: true }); await rm(TODAY_FILE, { force: true }); await rm(DIR, { recursive: true, force: true }); });
 
 const post = (act, body, origin = base) => fetch(`${base}/api/week/${act}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
 const view = async () => (await fetch(`${base}/api/week`)).json();
@@ -129,6 +132,15 @@ test('a project is linked to a listed folder, written to the file, and a fresh r
   assert.equal((await post('link', { project: 'ACME Alpha Project', folder: 'ACME-alpha' })).status, 200);
   assert.deepEqual((await view()).links, { 'ACME Alpha Project': 'ACME-alpha' });
   assert.equal((await readWeek(FILE)).links['ACME Alpha Project'], 'ACME-alpha', 'restart survival');
+});
+
+test('a project of today\'s saved plan is linked and unlinked through the route; one in no plan is still refused', async () => {
+  assert.equal((await post('link', { project: 'ACME Linear Project', folder: 'ACME-alpha' })).status, 200);
+  assert.equal((await view()).links['ACME Linear Project'], 'ACME-alpha');
+  assert.equal((await readWeek(FILE)).links['ACME Linear Project'], 'ACME-alpha');
+  assert.equal((await post('link', { project: 'ACME Linear Project', folder: null })).status, 200);
+  assert.equal((await view()).links['ACME Linear Project'], undefined);
+  assert.equal((await post('link', { project: 'ACME Nowhere Project', folder: 'ACME-alpha' })).status, 409);
 });
 
 test('a link is refused for an excluded folder, an unlisted folder and an unknown project', async () => {

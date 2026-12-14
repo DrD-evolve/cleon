@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import os from 'node:os';
 import {
   TODAY_TOOLS, todayArgs, parseBudget, parseHour, parseDay, plain, plannerInput, todayPrompt, checkPlan, freeMinutes, fmtOffset, utcOffset, runPlanner, blankToday, readToday, writeToday,
-  autoRunDue, withAttempt, nextAuto, atMinute, singleRun, projectSlug, plannerReadDir, readRule, cleanupTarget, removePlannerFiles, removePlannerFilesSync,
+  autoRunDue, hideExcludedProjects, withAttempt, nextAuto, atMinute, singleRun, projectSlug, plannerReadDir, readRule, cleanupTarget, removePlannerFiles, removePlannerFilesSync,
 } from '../lib/today-plan.mjs';
 import { buildCandidates } from '../lib/today.mjs';
 import { unplaced } from '../public/today-layout.mjs';
@@ -749,4 +749,17 @@ test('checkPlan: free counts locked boxes and ordinary meetings, not a day-long 
 test('runPlanner: the plan keeps how many minutes were free', async () => {
   const next = await runPlanner({ state: blankToday(), candidates, hours: HOURS, now: NOW, run: stubRun(okEnvelope(reply([]))) });
   assert.equal(next.plan.free, 535 - 30);
+});
+
+test('hideExcludedProjects: a saved plan\'s excluded project is nulled on items, opportunities and outcomes; the rest is kept', () => {
+  const plan = { day: DAY, boxes: [{ id: 'b1' }], items: [item(1, { project: 'acme-secret' }), item(2, { project: 'ACME-App' }), item(3)],
+    opportunities: [opp(1, { project: 'acme-secret-repo' }), opp(2)], outcomes: [{ id: 'outcome:a', project: 'acme-secret' }, { id: 'outcome:b', project: 'ACME-App' }] };
+  const r = hideExcludedProjects(plan, EXC);
+  assert.deepEqual(r.items.map(i => i.project), [null, 'ACME-App', undefined]);
+  assert.deepEqual(r.opportunities.map(i => i.project), [null, 'acme-2']);
+  assert.deepEqual(r.outcomes.map(i => i.project), [null, 'ACME-App']);
+  assert.deepEqual(r.boxes, plan.boxes);
+  assert.equal(plan.items[0].project, 'acme-secret', 'the saved plan is not changed');
+  assert.equal(hideExcludedProjects(null, EXC), null);
+  assert.equal(hideExcludedProjects(plan, /^$a/), plan, 'nothing excluded: the same plan');
 });

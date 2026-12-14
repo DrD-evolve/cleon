@@ -11,8 +11,17 @@ const files = readdirSync(publicDir, { withFileTypes: true })
   .map((e) => e.name)
   .sort();
 
-test('public/ script list is not empty', () => {
-  assert.ok(files.includes('app.js'));
+// The pages' entry scripts: one .js and two .mjs, so a listing that drops either extension fails.
+test('public/ script list holds every page entry', () => {
+  for (const entry of ['app.js', 'project.mjs', 'viewer.mjs']) assert.ok(files.includes(entry), entry);
+});
+
+// A script in a subfolder would not be parsed above, so none may exist outside vendor/.
+test('public/ has no scripts in subfolders other than vendor/', () => {
+  const nested = readdirSync(publicDir, { recursive: true })
+    .map((p) => String(p).replaceAll('\\', '/'))
+    .filter((p) => p.includes('/') && !p.startsWith('vendor/') && /\.m?js$/.test(p));
+  assert.deepEqual(nested, []);
 });
 
 // package.json is "type": "module" and index.html loads app.js as a module, so --check

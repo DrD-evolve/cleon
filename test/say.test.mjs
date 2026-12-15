@@ -130,6 +130,29 @@ test('say refuses a line ending in a backslash, so nothing it types stays in the
   assert.equal((await say({ id: 'ACME-s1', text: 'see C:\\dev\\acme and \\n' }, ok.deps)).ok, true);
 });
 
+test('a second say or interrupt while one is with herdr is refused, and the flag clears afterwards', async () => {
+  let release;
+  const { st, deps } = stub();
+  const slow = { ...deps, prompt: (a, text) => { st.calls.push(['prompt', a.pane_id, text]); return new Promise(r => { release = () => r({ ok: true }); }); } };
+  const first = say({ id: 'ACME-s1', text: 'one' }, slow);
+  while (!release) await new Promise(r => setImmediate(r));
+  refused(await say({ id: 'ACME-s1', text: 'two' }, deps), /in progress/);
+  refused(await interrupt({ id: 'ACME-s1' }, { ...deps, agentFor: async () => ({ session: 'h1', pane_id: 'p1', agent_status: 'working' }) }), /in progress/);
+  release();
+  assert.deepEqual(await first, { ok: true });
+  assert.deepEqual(st.calls, [['prompt', 'p1', 'one']]);
+  assert.equal((await say({ id: 'ACME-s1', text: 'three' }, deps)).ok, true);
+});
+
+test('a failed audit write after herdr sent still reports the send, with a warning', async () => {
+  const { st, deps } = stub();
+  const r = await say({ id: 'ACME-s1', text: 'hello' }, { ...deps, log: async () => { throw Object.assign(new Error('nope'), { code: 'EACCES' }); } });
+  assert.equal(r.ok, true);
+  assert.match(r.warning, /audit log could not be written \(EACCES\)/);
+  assert.deepEqual(st.calls, [['prompt', 'p1', 'hello']]);
+  assert.equal((await say({ id: 'ACME-s1', text: 'again' }, deps)).ok, true); // the busy flag was cleared
+});
+
 // The installed orchestration plugin's matcher must still be the one lib/say.mjs copies. Skipped when no plugin is installed (CI).
 const pluginCopies = (() => {
   const cache = join(homedir(), '.claude', 'plugins', 'cache');

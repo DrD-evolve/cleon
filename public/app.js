@@ -221,8 +221,8 @@ function bindSay(el) {
       .then(r => r.json()).catch(() => ({ ok: false, reason: 'no response from the server' }));
     buttons.forEach(b => { b.disabled = false; });
     msg.hidden = false;
-    msg.className = `say-msg gate-msg ${r.ok ? '' : 'bad'}`;
-    msg.textContent = r.ok ? (clear ? 'Sent.' : 'Interrupted.') : `Not sent: ${r.reason ?? r.error}`;
+    msg.className = `say-msg gate-msg ${r.ok && !r.warning ? '' : 'bad'}`;
+    msg.textContent = r.ok ? `${clear ? 'Sent.' : 'Interrupted.'}${r.warning ? ` But ${r.warning}.` : ''}` : `Not sent: ${r.reason ?? r.error}`;
     if (r.ok && clear) input.value = '';
   };
   const id = box.dataset.session;

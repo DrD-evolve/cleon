@@ -24,6 +24,14 @@ test('classifyProcess names what each program checks, and never an excluded fold
   assert.equal(classifyProcess('something', [], ex).node, 'something');
 });
 
+test('classifyProcess shows a herdr prompt as a length, never its text', () => {
+  const text = 'tell ACME-secret the plan';
+  const r = classifyProcess('herdr', ['--session', 'h1', 'agent', 'prompt', 'p1', text]);
+  assert.deepEqual(r, { node: 'herdr:h1', what: `herdr agent prompt p1 (${text.length} chars)` });
+  assert.ok(!r.what.includes('ACME-secret'));
+  assert.deepEqual(classifyProcess('herdr', ['--session', 'h1', 'agent', 'send-keys', 'p1', 'esc']), { node: 'herdr:h1', what: 'herdr agent send-keys p1 esc' });
+});
+
 test('classifyRequest names the service and keeps only the path', () => {
   assert.deepEqual(classifyRequest('https://api.linear.app', '/graphql', null), { node: 'linear', what: 'Linear GraphQL' });
   assert.deepEqual(classifyRequest('https://bb.example.com', '/rest/api/1.0/dashboard/pull-requests?state=OPEN&user=me', 'https://bb.example.com/'),

@@ -770,6 +770,33 @@ test('hideExcludedProjects: a project name a path-shaped pattern excludes is hid
   assert.deepEqual(r.items.map(i => i.project), [null, 'ACME-App']);
 });
 
+test('hideExcludedProjects: an item, opportunity or outcome whose title or id names an excluded project is dropped, and its boxes follow', () => {
+  const pat = /[\\/]acme-secret[\\/]/i;
+  const box = (id, o) => ({ id, kind: 'task', start: 540, end: 600, source: 'linear', why: 'ok', ...o });
+  const plan = { day: DAY, free: 100,
+    items: [item(1, { title: 'Fix the acme-secret build' }), item(2, { id: 'pr:https://example.test/acme/acme-secret/pull/3', title: 'Review it' }),
+      item(3, { title: 'acme-secretary notes', id: 'pr:https://example.test/acme/acme-secrets/pull/4' }), item(4), item(5), item(6), item(7)],
+    opportunities: [opp(1, { id: 'rule:uncommitted-old:acme-secret:changes', title: 'old changes' }), opp(2, { id: 'rule:uncommitted-old:acme-secrets:changes' })],
+    outcomes: [{ id: 'outcome:a', title: 'Ship the acme-secret fix.' }, { id: 'outcome:b', title: 'Ship the app' }],
+    boxes: [box('b1', { itemId: 'linear:ACME-1' }), box('b2', { itemId: 'linear:ACME-4', itemIds: ['linear:ACME-4', 'pr:https://example.test/acme/acme-secret/pull/3'] }),
+      box('b3', { itemId: 'linear:ACME-5', itemIds: ['linear:ACME-5', 'linear:ACME-1', 'linear:ACME-6'] }), box('b4', { kind: 'open', why: 'Time for acme-secret' }),
+      box('b5', { itemId: 'linear:ACME-7' })] };
+  const before = structuredClone(plan);
+  const r = hideExcludedProjects(plan, pat);
+  assert.deepEqual(r.items.map(i => i.ref), ['ACME-3', 'ACME-4', 'ACME-5', 'ACME-6', 'ACME-7'], 'look-alikes stay');
+  assert.deepEqual(r.opportunities.map(o => o.id), ['rule:uncommitted-old:acme-secrets:changes']);
+  assert.deepEqual(r.outcomes.map(o => o.id), ['outcome:b']);
+  assert.deepEqual(r.boxes.map(b => b.id), ['b2', 'b3', 'b4', 'b5'], 'the single-task box is dropped');
+  assert.equal(r.boxes[0].itemId, 'linear:ACME-4');
+  assert.ok(!('itemIds' in r.boxes[0]), 'one task left: no itemIds');
+  assert.deepEqual(r.boxes[1].itemIds, ['linear:ACME-5', 'linear:ACME-6']);
+  assert.equal(r.boxes[1].itemId, 'linear:ACME-5');
+  assert.equal(r.boxes[2].why, '');
+  assert.equal(r.boxes[3], plan.boxes[4], 'an untouched box is unchanged');
+  assert.deepEqual(plan, before, 'the saved plan is not changed');
+  assert.equal(hideExcludedProjects(plan, /^$a/), plan);
+});
+
 // ---- a box holds 1 to 3 tasks ----
 test('plannerInput marks only orchestration-ready work (a PR, or a Linear issue that is not due) with orchestrate', () => {
   const w = input.sent.work;

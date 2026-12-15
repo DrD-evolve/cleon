@@ -706,8 +706,8 @@ const routes = {
   '/api/usage': () => usage(),
   '/api/today': () => todayPayload(), // this machine only: never forwarded or merged
   '/api/week': () => weekPayload(), // this machine only, too
-  // Its own route: the week routes never wait on the transcript scan. Outcome projects come from the week file, never from the plan's copy.
   '/api/say': () => ({ on: SAY_ON }),
+  // Its own route: the week routes never wait on the transcript scan. Outcome projects come from the week file, never from the plan's copy.
   '/api/week/drift': async () => { if (!TODAY_ON) return TODAY_OFF; const now = Date.now(), { files, projects } = await usageFiles(), v = weekView(await weekState(), now, EXCLUDE, projects.map(p => p.name)); return { on: true, drift: weekDrift(files, { projects, outcomes: v.outcomes, week: v.week, now, exclude: EXCLUDE, peers: PEERS.length, links: v.links }), folders: projects.map(p => p.name).filter(n => !namesExcluded(n, EXCLUDE)).sort() }; },
   '/api/inbox': () => inboxPayload(), // this machine only: never forwarded or merged
   '/api/waiting': () => waitingPayload(), // this machine only, too

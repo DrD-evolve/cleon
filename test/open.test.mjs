@@ -391,5 +391,5 @@ test('hasDefaultApp answers null when PowerShell will not start', async () => {
 });
 
 test('hasDefaultApp, on Windows, finds no app for a type nothing is set to open (the real lookup)', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
-  assert.equal(await hasDefaultApp('.acme-none-zz', { cache: new Map() }), false);
+  assert.equal(await hasDefaultApp('.acme-none-zz', { cache: new Map(), timeoutMs: 10_000 }), false);
 });

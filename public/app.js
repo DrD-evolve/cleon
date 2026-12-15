@@ -204,6 +204,34 @@ async function fileTile(key, title, sub, url) {
   if (t.dataset.key !== key) return; // the drawer has moved on to another item while this loaded
   t.querySelector('.tile-body').innerHTML = mdHtml(text);
 }
+// Say (MC_SAY=1): type a line into this machine's live session, or interrupt a working one. Asked once on load.
+let sayOn = false;
+api('/api/say').then(v => { sayOn = v?.on === true; });
+const saySection = id => `<div class="say" data-session="${esc(id)}"><div class="ck-title">Say</div>
+  <div class="say-row"><input class="say-text" type="text" maxlength="2000" placeholder="One line to type into the session" aria-label="Message to this session">
+  <button class="say-send">Send</button><button class="say-stop" title="Press Escape in the session">Interrupt</button></div>
+  <div class="say-msg" hidden></div></div>`;
+function bindSay(el) {
+  const box = el.querySelector('.say');
+  if (!box) return;
+  const input = box.querySelector('.say-text'), msg = box.querySelector('.say-msg'), buttons = box.querySelectorAll('button');
+  const act = async (path, body, clear) => {
+    buttons.forEach(b => { b.disabled = true; });
+    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(r => r.json()).catch(() => ({ ok: false, reason: 'no response from the server' }));
+    buttons.forEach(b => { b.disabled = false; });
+    msg.hidden = false;
+    msg.className = `say-msg gate-msg ${r.ok ? '' : 'bad'}`;
+    msg.textContent = r.ok ? (clear ? 'Sent.' : 'Interrupted.') : `Not sent: ${r.reason ?? r.error}`;
+    if (r.ok && clear) input.value = '';
+  };
+  const id = box.dataset.session;
+  box.querySelector('.say-send').onclick = e => { e.stopPropagation(); if (input.value.trim()) act('/api/session/say', { id, text: input.value }, true); };
+  box.querySelector('.say-stop').onclick = e => { e.stopPropagation(); act('/api/session/interrupt', { id }, false); };
+  box.onclick = e => e.stopPropagation();
+  // Typing is the session's, not the board's: Enter sends, and Escape (which closes the drawer) stays here.
+  input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); box.querySelector('.say-send').click(); } };
+}
 const dl = obj => `<dl>${Object.entries(obj).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
 /* ---------- Sessions + Herdr ---------- */
@@ -236,8 +264,10 @@ function renderSessions() {
       ...(t ? { 'flow step': `${stepChip(t)} in ${esc(t.epic)}` } : {}),
       ...(s.alive ? { focus: jumpBtn(s, true) } : {}),
     }) + (s.alive ? `<div class="tile-sact" data-session="${esc(s.id)}">${sessionActSection(s.id)}</div>` : '')
+      + (sayOn && s.alive && !s.machine ? saySection(s.id) : '')
       + (prs => prs.length ? `<div class="checks"><div class="ck-head">Pull requests</div>${prs.map(prSection).join('')}</div>` : '')(state.sessionPrs?.[s.id] ?? []));
     bindJumps(el);
+    bindSay(el);
   });
 }
 // Claude Code reports "shell" when a session's turn is over but background work it started is still

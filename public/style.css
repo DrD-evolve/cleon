@@ -612,6 +612,11 @@ svg.flowchart.pipped { height: 144px; }
 .gate-opt .gate-pick { margin: 0; flex: none; }
 .gate-msg { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--ok); color: var(--text); font-size: var(--fs-12); }
 .gate-msg.bad { border-left-color: var(--danger); color: var(--danger); }
+.say { margin-top: 10px; }
+.say-row { display: flex; gap: 6px; }
+.say-row input { flex: 1 1 8em; min-width: 0; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 6px; font: var(--fs-12) var(--data); }
+.say-row input::placeholder { color: var(--muted); opacity: 1; }
+.say-row button:disabled { opacity: .5; cursor: default; }
 
 /* Merge approved: handed off, so amber like other in-progress work, not magenta. */
 .gate.merged-ok { border-color: var(--working); background: color-mix(in srgb, var(--working) 5%, transparent); box-shadow: none; }

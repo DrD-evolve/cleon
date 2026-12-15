@@ -1,21 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const SCRIPT = new URL('../hooks/cleon-spool.sh', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const hasBash = spawnSync('bash', ['-c', 'exit 0']).status === 0;
-const hasTimeout = hasBash && spawnSync('bash', ['-c', 'command -v timeout']).status === 0;
 const opts = { skip: !hasBash && 'bash not available' };
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tmp = () => mkdtempSync(join(tmpdir(), 'cleon-spool-'));
-const run = (payload, env = {}, input = JSON.stringify(payload)) => {
+// A hung stand-in node may hold a handle on its folder for a moment on Windows: retry, then give up quietly.
+const cleanup = dir => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} };
+// Spawn the hook and measure until 'close' (what Claude Code waits for), not until the background node is done.
+const run = (payload, env = {}, input = JSON.stringify(payload)) => new Promise((resolve, reject) => {
   const t0 = Date.now();
-  const r = spawnSync('bash', [SCRIPT], { input, env: { ...process.env, MC_EXCLUDE: '', ...env }, encoding: 'utf8' });
-  return { ...r, ms: Date.now() - t0 };
-};
+  const c = spawn('bash', [SCRIPT], { env: { ...process.env, MC_EXCLUDE: '', ...env } });
+  let stdout = '', stderr = '';
+  c.stdout.on('data', d => { stdout += d; });
+  c.stderr.on('data', d => { stderr += d; });
+  c.on('error', reject);
+  c.on('close', status => resolve({ status, stdout, stderr, ms: Date.now() - t0 }));
+  c.stdin.on('error', () => {});
+  c.stdin.end(input);
+});
 const ask = (extra = {}) => ({
   session_id: 'sess-1', transcript_path: 'C:/x/t.jsonl', cwd: 'C:/dev/ACME/app', hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
   tool_input: { questions: [{ question: 'Which one?', header: 'Pick', multiSelect: false,
@@ -23,87 +32,104 @@ const ask = (extra = {}) => ({
   ...extra,
 });
 const silent = r => { assert.equal(r.status, 0); assert.equal(r.stdout, ''); assert.equal(r.stderr, ''); };
-const files = dir => readdirSync(dir);
+const files = dir => (existsSync(dir) ? readdirSync(dir) : []);
+// The write is asynchronous: wait for a condition up to 5 s; for "nothing happens" wait a fixed 2.5 s.
+const until = async (cond, ms = 5000) => { for (let t = Date.now(); Date.now() - t < ms; await sleep(50)) if (cond()) return true; return cond(); };
+const NOTHING_MS = 2500;
+const toBash = p => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 
-test('an AskUserQuestion PreToolUse writes a record with exactly the allowed keys', opts, () => {
+test('an AskUserQuestion PreToolUse writes a record with exactly the allowed keys', opts, async () => {
   const dir = tmp();
-  silent(run(ask(), { MC_SPOOL_DIR: dir }));
+  silent(await run(ask(), { MC_SPOOL_DIR: dir }));
+  assert.ok(await until(() => files(dir).includes('sess-1.json')), 'record never written');
   assert.deepEqual(files(dir), ['sess-1.json']);
   const { at, ...rec } = JSON.parse(readFileSync(join(dir, 'sess-1.json'), 'utf8'));
   assert.equal(typeof at, 'number');
   assert.deepEqual(rec, { event: 'PreToolUse', sessionId: 'sess-1', tool: 'AskUserQuestion', questions: [
     { header: 'Pick', question: 'Which one?', multiSelect: false,
       options: [{ label: 'A', description: 'first' }, { label: 'B', description: 'second' }] }] });
-  rmSync(dir, { recursive: true });
+  cleanup(dir);
 });
 
-test('no other tool is recorded, and nothing outside the allowed fields reaches the spool', opts, () => {
+test('no other tool is recorded, and nothing outside the allowed fields reaches the spool', opts, async () => {
   const dir = tmp();
   const M = 'ACME-MARKER-7f3a';
-  silent(run({ session_id: 'sess-2', cwd: 'C:/x', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `echo ${M}` } }, { MC_SPOOL_DIR: dir }));
+  silent(await run({ session_id: 'sess-2', cwd: 'C:/x', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `echo ${M}` } }, { MC_SPOOL_DIR: dir }));
+  await sleep(NOTHING_MS);
   assert.deepEqual(files(dir), []);
   const p = ask({ session_id: 'sess-3', cwd: `C:/dev/${M}`, transcript_path: `C:/t/${M}.jsonl` });
   p.tool_input.extra = M;
   p.tool_input.questions[0].options[0].preview = M;
-  silent(run(p, { MC_SPOOL_DIR: dir }));
+  silent(await run(p, { MC_SPOOL_DIR: dir }));
+  assert.ok(await until(() => files(dir).includes('sess-3.json')), 'record never written');
   assert.deepEqual(files(dir), ['sess-3.json']);
   for (const f of files(dir)) assert.ok(!readFileSync(join(dir, f), 'utf8').includes(M));
-  rmSync(dir, { recursive: true });
+  cleanup(dir);
 });
 
-test('a cwd matching MC_EXCLUDE writes nothing', opts, () => {
+test('a cwd matching MC_EXCLUDE writes nothing', opts, async () => {
   const dir = tmp();
   const MC_EXCLUDE = String.raw`secret[\s_-]?project`;
   for (const cwd of ['C:\\dev\\ACME\\Secret Project', '/c/dev/acme/secret-project']) {
-    silent(run(ask({ cwd }), { MC_SPOOL_DIR: dir, MC_EXCLUDE }));
+    silent(await run(ask({ cwd }), { MC_SPOOL_DIR: dir, MC_EXCLUDE }));
   }
+  await sleep(NOTHING_MS);
   assert.deepEqual(files(dir), []);
-  rmSync(dir, { recursive: true });
+  cleanup(dir);
 });
 
-test('PostToolUse AskUserQuestion, Stop and UserPromptSubmit delete the record', opts, () => {
+test('PostToolUse AskUserQuestion, Stop and UserPromptSubmit delete the record', opts, async () => {
   const dir = tmp();
   for (const ev of [{ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion' }, { hook_event_name: 'Stop', tool_name: undefined }, { hook_event_name: 'UserPromptSubmit', tool_name: undefined }]) {
     writeFileSync(join(dir, 'sess-1.json'), '{}');
-    silent(run({ session_id: 'sess-1', cwd: 'C:/x', ...ev }, { MC_SPOOL_DIR: dir }));
-    assert.ok(!existsSync(join(dir, 'sess-1.json')), ev.hook_event_name);
+    silent(await run({ session_id: 'sess-1', cwd: 'C:/x', ...ev }, { MC_SPOOL_DIR: dir }));
+    assert.ok(await until(() => !existsSync(join(dir, 'sess-1.json'))), ev.hook_event_name);
   }
-  rmSync(dir, { recursive: true });
+  cleanup(dir);
 });
 
-test('failure paths exit 0 silently and fast', opts, () => {
+// The hook's bound is 1 s. If this machine's bash startup alone makes that flaky, the bound is the measured
+// baseline of an empty bash plus 0.5 s: the hook's own cost is what is under test, not bash's.
+const bound = async () => {
+  const t0 = Date.now();
+  await new Promise(r => spawn('bash', ['-c', 'exit 0']).on('close', r));
+  return Math.max(1000, Date.now() - t0 + 500);
+};
+
+test('failure paths exit 0 silently and return fast', opts, async () => {
   const dir = tmp();
   const blocker = join(dir, 'file');
   writeFileSync(blocker, 'x');
+  const max = await bound();
   const cases = [
-    run(ask(), { MC_SPOOL_DIR: join(blocker, 'sub') }),
-    run(null, { MC_SPOOL_DIR: dir }, '{not json'),
-    run(null, { MC_SPOOL_DIR: dir }, ''),
+    await run(ask(), { MC_SPOOL_DIR: join(blocker, 'sub') }),
+    await run(null, { MC_SPOOL_DIR: dir }, '{not json'),
+    await run(null, { MC_SPOOL_DIR: dir }, ''),
   ];
-  // Malformed and empty input never start node (1 s, the hook's budget). The unwritable folder does, and on a
-  // slow Windows box node's own startup is 0.4-0.9 s, so that case gets a looser bound than the budget.
-  cases.forEach((r, i) => { silent(r); const max = i === 0 ? 2000 : 1000; assert.ok(r.ms < max, `case ${i}: ${r.ms} ms`); });
-  rmSync(dir, { recursive: true });
+  cases.forEach((r, i) => { silent(r); assert.ok(r.ms < max, `case ${i}: ${r.ms} ms (max ${max})`); });
+  await sleep(500);
+  cleanup(dir);
 });
 
-test('a hanging node is cut off, not waited for', { skip: !hasTimeout && 'bash or timeout not available' }, () => {
+test('a hanging node is not waited for', { skip: !hasBash && 'bash not available' }, async () => {
   const dir = tmp(), bin = join(dir, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'node'), '#!/usr/bin/env bash\nsleep 5\n', { mode: 0o755 });
-  const toBash = p => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+  writeFileSync(join(bin, 'node'), '#!/usr/bin/env bash\nsleep 30\n', { mode: 0o755 });
   const PATH = `${toBash(bin)}:${process.env.PATH}`;
-  const r = run(ask(), { MC_SPOOL_DIR: join(dir, 'spool'), PATH });
+  const max = await bound();
+  const r = await run(ask(), { MC_SPOOL_DIR: join(dir, 'spool'), PATH });
   silent(r);
-  // The hook cuts node off after 0.6 s; bash and timeout themselves cost up to ~0.5 s more on a slow Windows box.
-  // The stand-in sleeps 5 s, so anything under 2.5 s shows it was cut off.
-  assert.ok(r.ms < 2500, `${r.ms} ms`);
-  rmSync(dir, { recursive: true });
+  // The stand-in sleeps 30 s; closing under the bound shows the hook did not wait for it.
+  assert.ok(r.ms < max, `${r.ms} ms (max ${max})`);
+  // timeout (when present) reaps the stand-in after 3 s; either way it is not our process to wait for.
+  cleanup(dir);
 });
 
-test('a session id with a path separator writes nothing', opts, () => {
+test('a session id with a path separator writes nothing', opts, async () => {
   const dir = tmp();
-  silent(run(ask({ session_id: '../evil' }), { MC_SPOOL_DIR: join(dir, 'spool') }));
-  silent(run(ask({ session_id: 'a/b' }), { MC_SPOOL_DIR: join(dir, 'spool') }));
+  silent(await run(ask({ session_id: '../evil' }), { MC_SPOOL_DIR: join(dir, 'spool') }));
+  silent(await run(ask({ session_id: 'a/b' }), { MC_SPOOL_DIR: join(dir, 'spool') }));
+  await sleep(NOTHING_MS);
   assert.deepEqual(files(dir), []);
-  rmSync(dir, { recursive: true });
+  cleanup(dir);
 });

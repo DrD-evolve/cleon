@@ -337,6 +337,17 @@ Off unless `MC_SAY=1`. A session's tile (this machine's sessions only) gets a on
   warning on the tile. The Activity panel shows `(<n> chars)` in place of the text.
 - **No** new CLI dependency or Windows-only piece.
 
+## The question spool (optional)
+
+Off unless `MC_SPOOL=1`. A Claude Code hook, `hooks/cleon-spool.sh` (with `hooks/cleon-spool.cjs`), writes a
+metadata-only record of an open AskUserQuestion dialog to `MC_SPOOL_DIR` (default `~/.cleon/spool`), and
+`listAttention` prefers it over the pane scrape. Why, and what was observed: `docs/SESSION-INPUT.md`.
+
+- **Needs:** `bash` and `node` on the hook's `PATH`. Cleon does not install the hook; you add it to a Claude Code
+  settings file yourself (the snippet is in the note).
+- **Path:** `~/.cleon/spool` is new; `MC_SPOOL_DIR` moves it. Both Cleon and the hook read `MC_SPOOL_DIR`, and the
+  hook also reads `MC_EXCLUDE`, so set them where Claude Code runs too.
+
 ## CI
 
 `.github/workflows/test.yml` runs `npm test` on GitHub Actions (Windows, Node 24). A Bitbucket repo
@@ -542,3 +553,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Say (`MC_SAY=1`): `POST /api/session/say` and `POST /api/session/interrupt` (`lib/say.mjs`; this machine only, not in `FORWARDED`) and `GET /api/say`; runs `herdr agent prompt <pane> <text>` and `herdr agent send-keys <pane> esc`; audit in `data/say-log-<port>.jsonl`; refuses text matching the orchestration plugin's merge-authorization matcher (`merge-auth.sh` `capture`), so it mirrors that regex; the Activity panel hides a prompt's text. New environment variable `MC_SAY`; no new CLI dependency or Windows-only piece | 2026-12-15 |
 | Say: a line ending in a backslash is refused; `test/say.test.mjs` reads the installed plugin's `merge-auth.sh` under `~/.claude/plugins/cache` to catch a changed merge matcher (skipped when none is installed). No new route, environment variable or CLI dependency | 2026-12-15 |
 | Say: an audit write that fails after herdr has sent answers sent, with a warning on the tile (`warning` in the reply), instead of a 500 that read as not sent. No new route, file or environment variable | 2026-12-15 |
+| Question spool spike (`docs/SESSION-INPUT.md`): `hooks/cleon-spool.sh` + `.cjs` write metadata-only AskUserQuestion records to `MC_SPOOL_DIR` (default `~/.cleon/spool`); `listAttention` prefers them over the pane scrape when `MC_SPOOL=1` (off by default). New environment variables `MC_SPOOL`, `MC_SPOOL_DIR`; new path `~/.cleon/spool`; the hook needs bash and node; not installed anywhere | 2026-12-15 |

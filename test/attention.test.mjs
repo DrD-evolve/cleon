@@ -60,3 +60,39 @@ test('listAttention marks a plan-gate dialog as a gate, and any other question a
   const r = await listAttention(sessions, snap, async () => PLAN_GATE);
   assert.deepEqual(r.map(x => [x.name, x.gate]), [['ACME-175', true], ['plain', false]]);
 });
+
+// Spool (MC_SPOOL=1): a hook-recorded question stands in for the screen scrape. The provider is passed in explicitly.
+const spoolDialog = { title: 'Pick', question: 'Which ACME plan?', options: ['A', 'B'], notes: ['first', ''], multi: false };
+const spoolOf = async () => new Map([['a', spoolDialog], ['d', spoolDialog]]);
+
+test('listAttention: a spool record gives the question, and the pane is not read', async () => {
+  const sessions = [{ id: 'a', name: 'ACME-1', alive: true, status: 'waiting', cwd: 'C:/x' }];
+  const snap = { online: true, agents: [{ agent_session: { value: 'a' }, session: 'acme', pane_id: 'w4:p1', agent_status: 'blocked', terminal_title_stripped: 'x' }] };
+  let reads = 0;
+  const r = await listAttention(sessions, snap, async () => { reads++; return PLAN_GATE; }, async () => [], async () => null, spoolOf);
+  assert.deepEqual(r.map(x => [x.title, x.question, x.options, x.notes, x.gate]), [['Pick', 'Which ACME plan?', ['A', 'B'], ['first', ''], false]]);
+  assert.equal(r[0].pane.id, 'w4:p1');
+  assert.equal(reads, 0);
+});
+
+test('listAttention: a spool record needs no herdr agent', async () => {
+  const sessions = [{ id: 'a', name: 'ACME-1', alive: true, status: 'waiting', cwd: 'C:/x' }];
+  const r = await listAttention(sessions, { online: false }, async () => assert.fail('read'), async () => [], async () => null, spoolOf);
+  assert.deepEqual(r.map(x => [x.name, x.pane, x.question, x.options]), [['ACME-1', null, 'Which ACME plan?', ['A', 'B']]]);
+});
+
+test('listAttention: an excluded folder ignores its spool record and is not read', async () => {
+  const sessions = [{ id: 'd', name: 'vault', alive: true, status: 'waiting', cwd: 'C:/dev/Development/Secret Project' }];
+  const snap = { online: true, agents: [{ agent_session: { value: 'd' }, session: 'acme', pane_id: 'w5:p1', agent_status: 'blocked', terminal_title_stripped: 'vault' }] };
+  const r = await listAttention(sessions, snap, async () => assert.fail('read'), async () => [], async () => null, spoolOf);
+  assert.deepEqual(r.map(x => [x.name, x.title, x.question, x.options]), [['vault', null, null, []]]);
+});
+
+test('listAttention: without a spool record the screen is still scraped', async () => {
+  const sessions = [{ id: 'z', name: 'ACME-2', alive: true, status: 'waiting', cwd: 'C:/x' }];
+  const snap = { online: true, agents: [{ agent_session: { value: 'z' }, session: 'acme', pane_id: 'w6:p1', agent_status: 'blocked', terminal_title_stripped: 'x' }] };
+  const reads = [];
+  const r = await listAttention(sessions, snap, async (s, p) => { reads.push(p); return PLAN_GATE; }, async () => [], async () => null, spoolOf);
+  assert.deepEqual(reads, ['w6:p1']);
+  assert.equal(r[0].title, 'Plan gate');
+});

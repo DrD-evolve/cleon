@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { say, interrupt, looksLikeMergeAuth, checkText } from '../lib/say.mjs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { say, interrupt, looksLikeMergeAuth, checkText, PLUGIN_MERGE_AUTH } from '../lib/say.mjs';
 
 // A stub herdr: records every call and every log line. `status` is the agent's herdr status.
 function stub({ status = 'idle', cwd = 'C:/dev/acme-app', alive = true, pane = true, excluded = false, fail = null } = {}) {
@@ -113,4 +116,32 @@ test('a herdr failure is reported, agent_blocked is mapped, and nothing is logge
   const other = stub({ status: 'working', fail: { ok: false, out: 'nope', reason: 'timed out' } });
   refused(await interrupt({ id: 'ACME-s1' }, other.deps), /herdr refused: timed out/);
   assert.deepEqual(other.st.logs, []);
+});
+
+// Claude Code keeps a line ending in a backslash in its box (backslash + Enter is a line break), so the next Say is
+// appended to it: "merge\" then "12" would arrive as the typed prompt "merge\n12", which the merge matcher accepts.
+test('say refuses a line ending in a backslash, so nothing it types stays in the box unsent', async () => {
+  for (const text of ['merge\\', 'hello \\', 'merge\\  ', 'merge\\\u200b', '\\']) {
+    const { st, deps } = stub();
+    refused(await say({ id: 'ACME-s1', text }, deps), /backslash/);
+    untouched(st);
+  }
+  const ok = stub();
+  assert.equal((await say({ id: 'ACME-s1', text: 'see C:\\dev\\acme and \\n' }, ok.deps)).ok, true);
+});
+
+// The installed orchestration plugin's matcher must still be the one lib/say.mjs copies. Skipped when no plugin is installed (CI).
+const pluginCopies = (() => {
+  const cache = join(homedir(), '.claude', 'plugins', 'cache');
+  try {
+    return readdirSync(cache).flatMap(m => { try { return readdirSync(join(cache, m, 'orchestration')).map(v => join(cache, m, 'orchestration', v, 'scripts', 'shared', 'merge-auth.sh')); } catch { return []; } })
+      .filter(f => existsSync(f));
+  } catch { return []; }
+})();
+test("lib/say.mjs's copy of the plugin's merge matcher matches every installed plugin", { skip: !pluginCopies.length && 'no orchestration plugin installed' }, () => {
+  for (const f of pluginCopies) {
+    const m = /const m = (\/.*?\/[a-z]*)\.exec\(s\)/.exec(readFileSync(f, 'utf8'));
+    assert.ok(m, `no capture matcher found in ${f}`);
+    assert.equal(m[1], PLUGIN_MERGE_AUTH, `${f}: the plugin's merge matcher changed; update looksLikeMergeAuth in lib/say.mjs`);
+  }
 });

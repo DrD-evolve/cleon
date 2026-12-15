@@ -327,7 +327,11 @@ Off unless `MC_SAY=1`. A session's tile (this machine's sessions only) gets a on
   character or over 2000 characters, and text that looks like a typed merge authorization. The plugin's merge
   authorization counts a typed prompt matching `/^\s*merge\s+#?(\d{1,9})\s*$/i` (its `merge-auth.sh`, `capture`), and a
   prompt sent through herdr is recorded as typed by a human, so `looksLikeMergeAuth` refuses a superset of it (any number of
-  digits, also with Unicode format characters removed). If the plugin's matcher changes, change `lib/say.mjs` to match.
+  digits, also with Unicode format characters removed). If the plugin's matcher changes, change `lib/say.mjs` to match:
+  `test/say.test.mjs` compares `PLUGIN_MERGE_AUTH` with the `capture` matcher of every installed copy under
+  `~/.claude/plugins/cache/*/orchestration/*/scripts/shared/merge-auth.sh`, and skips when there is none (CI). A line ending
+  in a backslash is refused too: Claude Code reads backslash + Enter as a line break and keeps the line in its box unsent,
+  so the next Say would be appended to it (`merge\` then `12` arrives as the typed prompt `merge\n12`).
 - **Audit:** one JSON line per send or interrupt in `data/say-log-<port>.jsonl` (time, kind, session, project folder name,
   length, and the text for a send). Refusals log nothing. The Activity panel shows `(<n> chars)` in place of the text.
 - **No** new CLI dependency or Windows-only piece.
@@ -535,3 +539,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Today box detail: a task's project with herdr / bash / VS Code buttons; `POST /api/week/link` also accepts a project of today's plan. No new route, file, environment variable or CLI dependency | 2026-12-14 |
 | Today box holds 1 to 3 tasks: a saved box with 2 or 3 tasks carries `itemIds` (`itemId` is the first; a one-task box and every old file are unchanged), `POST /api/today/take` (`takeItem` in `lib/today-edit.mjs`, pure; this machine only, not in `FORWARDED`, same guards as the other box routes) sends one task back to Didn't fit, and the planner may pair orchestration-ready work (`refs`). No new environment variable, path, CLI dependency or Windows-only piece | 2026-12-14 |
 | Say (`MC_SAY=1`): `POST /api/session/say` and `POST /api/session/interrupt` (`lib/say.mjs`; this machine only, not in `FORWARDED`) and `GET /api/say`; runs `herdr agent prompt <pane> <text>` and `herdr agent send-keys <pane> esc`; audit in `data/say-log-<port>.jsonl`; refuses text matching the orchestration plugin's merge-authorization matcher (`merge-auth.sh` `capture`), so it mirrors that regex; the Activity panel hides a prompt's text. New environment variable `MC_SAY`; no new CLI dependency or Windows-only piece | 2026-12-15 |
+| Say: a line ending in a backslash is refused; `test/say.test.mjs` reads the installed plugin's `merge-auth.sh` under `~/.claude/plugins/cache` to catch a changed merge matcher (skipped when none is installed). No new route, environment variable or CLI dependency | 2026-12-15 |

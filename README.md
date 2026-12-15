@@ -187,7 +187,8 @@ orchestrator for the epic is already live, and for three minutes after a restart
   in a herdr pane on this machine; never an `MC_EXCLUDE` session) and an Interrupt that presses Escape in a working
   one. Each send and each interrupt adds a line to `data/say-log-<port>.jsonl`, which keeps the text you sent (the
   Activity panel shows only its length). Text that looks like a typed merge authorization (`merge 12`) is refused,
-  so Say can't stand in for you at a merge gate.
+  and so is a line ending in a backslash (Claude Code would keep it unsent and join the next one to it), so Say can't
+  stand in for you at a merge gate.
 - **Inbox scan:** off unless `MC_SCAN=1`. The scan can use only four read-only Microsoft 365 tools (calendar
   search, mail search, Teams chat search, and read), with every built-in tool but ToolSearch switched off and
   `--permission-mode dontAsk`. Cleon keeps pointers only (subject, organizer, times, an Outlook link, the

@@ -8,8 +8,8 @@ apart from the Linear and GitHub APIs (or your Bitbucket Server, with `MC_SCM=bi
 the Inbox scan and the knowledge match when you turn them on (see Privacy).
 
 > **Never expose it to a network.** Cleon has no login. Besides reading your notes and Claude transcripts, it
-> can type answers into agents' plan-gate dialogs and send merge approvals to orchestrators. Anyone who can
-> reach the port can do the same. Keep it on loopback.
+> can type answers into agents' plan-gate dialogs, send merge approvals to orchestrators and, with `MC_SAY=1`,
+> type any line into a session. Anyone who can reach the port can do the same. Keep it on loopback.
 
 ## Requirements
 
@@ -179,10 +179,15 @@ orchestrator for the epic is already live, and for three minutes after a restart
   sent only to `BITBUCKET_URL`: PR addresses on any other host are never looked up. Read access is all it needs.
   Nothing `.env` sets reaches the windows or herdr servers the Knowledge panel's project buttons open, so neither token does either.
 - **Network:** the server binds to loopback. Setting `MC_HOST` to anything else (a LAN or Tailscale address)
-  would expose your notes and transcripts, plus the gate-answering and merge-approval actions, to that
+  would expose your notes and transcripts, plus the gate-answering and merge-approval actions (and, with `MC_SAY=1`, typing into sessions), to that
   network. Nothing here does authentication. To see another machine's Cleon, forward its loopback port over SSH
   and name it in `MC_PEERS` (`docs/PORTING.md`, "A second machine"); its rows then show here beside your own. Never
   forward it to anything but `127.0.0.1` (no `-L 0.0.0.0:`, `-g` or `GatewayPorts`).
+- **Say:** off unless `MC_SAY=1`. A session's tile then has a box that types one line into that session (idle or done,
+  in a herdr pane on this machine; never an `MC_EXCLUDE` session) and an Interrupt that presses Escape in a working
+  one. Each send and each interrupt adds a line to `data/say-log-<port>.jsonl`, which keeps the text you sent (the
+  Activity panel shows only its length). Text that looks like a typed merge authorization (`merge 12`) is refused,
+  so Say can't stand in for you at a merge gate.
 - **Inbox scan:** off unless `MC_SCAN=1`. The scan can use only four read-only Microsoft 365 tools (calendar
   search, mail search, Teams chat search, and read), with every built-in tool but ToolSearch switched off and
   `--permission-mode dontAsk`. Cleon keeps pointers only (subject, organizer, times, an Outlook link, the

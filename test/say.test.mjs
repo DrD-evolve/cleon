@@ -45,7 +45,7 @@ test('interrupt presses esc in a working session and logs one line without text'
 });
 
 test('say refuses a working, blocked or unknown session; nothing is called or logged', async () => {
-  for (const [status, why] of [['working', /mid-turn/], ['blocked', /question/], ['unknown', /unknown/], [undefined, /unknown/]]) {
+  for (const [status, why] of [['working', /mid-turn/], ['blocked', /question/], ['unknown', /unknown/], ['starting', /unknown/]]) {
     const { st, deps } = stub({ status });
     refused(await say({ id: 'ACME-s1', text: 'hello' }, deps), why);
     untouched(st);

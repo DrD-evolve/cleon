@@ -316,6 +316,22 @@ calendar plus Cleon's candidates (`lib/today.mjs`) into time boxes (`lib/today-p
 - **Cost:** about $0.15 a run on Sonnet at the scan's rates; unmeasured for this prompt. Measured on Sonnet with made-up calendar data: about $0.19 for a day with one 555-attendee meeting, $0.07 for a small day (budget 0.50).
 - **Windows:** an overrunning run is ended with `taskkill /T /F`, as the scan's is.
 
+## Say (optional)
+
+Off unless `MC_SAY=1`. A session's tile (this machine's sessions only) gets a one-line box with Send and Interrupt
+(`public/app.js`), served by `POST /api/session/say` and `POST /api/session/interrupt` (`lib/say.mjs`; this machine only, not in
+`FORWARDED`; `GET /api/say` says whether it is on). Send runs `herdr agent prompt <pane> <text>` and Interrupt runs
+`herdr agent send-keys <pane> esc`, both against the session's herdr session; the pane is found as for the plan gate
+(`agentForSession`), and the herdr agent's `agent_status` must be idle or done for Send and working for Interrupt.
+- **Refused before herdr is called:** an `MC_EXCLUDE` session, a session not in a herdr pane, text with a control
+  character or over 2000 characters, and text that looks like a typed merge authorization. The plugin's merge
+  authorization counts a typed prompt matching `/^\s*merge\s+#?(\d{1,9})\s*$/i` (its `merge-auth.sh`, `capture`), and a
+  prompt sent through herdr is recorded as typed by a human, so `looksLikeMergeAuth` refuses a superset of it (any number of
+  digits, also with Unicode format characters removed). If the plugin's matcher changes, change `lib/say.mjs` to match.
+- **Audit:** one JSON line per send or interrupt in `data/say-log-<port>.jsonl` (time, kind, session, project folder name,
+  length, and the text for a send). Refusals log nothing. The Activity panel shows `(<n> chars)` in place of the text.
+- **No** new CLI dependency or Windows-only piece.
+
 ## CI
 
 `.github/workflows/test.yml` runs `npm test` on GitHub Actions (Windows, Node 24). A Bitbucket repo
@@ -518,3 +534,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Project panel ▸ herdr: with no pane in the folder it adds a workspace with Claude to the `MC_HERDR_SESSION` session (default `default`) instead of a session per project, and raises a window showing it (a window Cleon opened, or one titled with the project or the session's focused workspace; never a VS Code window), else attaches one. New environment variable `MC_HERDR_SESSION`; `/api/project/open` now honours `MC_HEADLESS` for herdr | 2026-12-02 |
 | Today box detail: a task's project with herdr / bash / VS Code buttons; `POST /api/week/link` also accepts a project of today's plan. No new route, file, environment variable or CLI dependency | 2026-12-14 |
 | Today box holds 1 to 3 tasks: a saved box with 2 or 3 tasks carries `itemIds` (`itemId` is the first; a one-task box and every old file are unchanged), `POST /api/today/take` (`takeItem` in `lib/today-edit.mjs`, pure; this machine only, not in `FORWARDED`, same guards as the other box routes) sends one task back to Didn't fit, and the planner may pair orchestration-ready work (`refs`). No new environment variable, path, CLI dependency or Windows-only piece | 2026-12-14 |
+| Say (`MC_SAY=1`): `POST /api/session/say` and `POST /api/session/interrupt` (`lib/say.mjs`; this machine only, not in `FORWARDED`) and `GET /api/say`; runs `herdr agent prompt <pane> <text>` and `herdr agent send-keys <pane> esc`; audit in `data/say-log-<port>.jsonl`; refuses text matching the orchestration plugin's merge-authorization matcher (`merge-auth.sh` `capture`), so it mirrors that regex; the Activity panel hides a prompt's text. New environment variable `MC_SAY`; no new CLI dependency or Windows-only piece | 2026-12-15 |

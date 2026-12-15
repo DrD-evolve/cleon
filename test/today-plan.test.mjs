@@ -797,6 +797,26 @@ test('hideExcludedProjects: an item, opportunity or outcome whose title or id na
   assert.equal(hideExcludedProjects(plan, /^$a/), plan);
 });
 
+test('hideExcludedProjects: boxes on a dropped opportunity or outcome go too, a typed title and excerpt notes are hidden, a null box is kept', () => {
+  const pat = /[\\/](acme-secret|Acme Hidden)[\\/]/i;
+  const box = (id, o) => ({ id, kind: 'opportunity', start: 540, end: 600, why: 'ok', ...o });
+  const plan = { day: DAY, items: [item(1), item(2, { project: 'Acme Hidden', title: 'Fix the Acme Hidden build' })],
+    opportunities: [opp(1, { id: 'rule:uncommitted-old:acme-secret:changes', title: 'old changes' })],
+    outcomes: [{ id: 'outcome:a', title: 'Ship the acme-secret fix.' }],
+    boxes: [null, box('b1', { itemId: 'rule:uncommitted-old:acme-secret:changes' }), box('b2', { kind: 'outcome', itemId: 'outcome:a' }),
+      box('b3', { kind: 'task', itemId: null, title: 'Call about acme-secret' }), box('b4', { kind: 'work', itemId: 'linear:ACME-2' })],
+    excerpts: [{ project: 'acme-secret', category: 'claude-md', chars: 9 }, { project: 'ACME-App', category: 'claude-md', chars: 9 }] };
+  const before = structuredClone(plan);
+  const r = hideExcludedProjects(plan, pat);
+  assert.deepEqual(r.items.map(i => i.ref), ['ACME-1'], 'a name with spaces written in the title');
+  assert.deepEqual(r.boxes.map(b => b.id), ['b3']);
+  assert.equal(r.boxes[0].title, '');
+  assert.deepEqual(r.excerpts.map(e => e.project), ['ACME-App']);
+  assert.deepEqual(plan, before);
+  const quiet = { day: DAY, items: [item(1)], boxes: [null, box('b1', { itemId: 'linear:ACME-1' })] };
+  assert.equal(hideExcludedProjects(quiet, pat), quiet, 'a null box neither throws nor counts as a change');
+});
+
 // ---- a box holds 1 to 3 tasks ----
 test('plannerInput marks only orchestration-ready work (a PR, or a Linear issue that is not due) with orchestrate', () => {
   const w = input.sent.work;

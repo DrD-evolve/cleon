@@ -607,9 +607,8 @@ svg.flowchart.pipped { height: 144px; }
 .tile-bar .back { margin-right: 8px; color: var(--accent); font: 600 var(--fs-10) var(--data); letter-spacing: .08em; text-transform: uppercase; }
 .tile-bar .back[hidden] { display: none; }
 
-/* Plan gate answers */
+/* Plan gate */
 .gate-opt { display: flex; align-items: baseline; gap: 10px; justify-content: space-between; }
-.gate-opt .gate-pick { margin: 0; flex: none; }
 .gate-msg { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--ok); color: var(--text); font-size: var(--fs-12); }
 .gate-msg.bad { border-left-color: var(--danger); color: var(--danger); }
 

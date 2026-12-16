@@ -152,9 +152,9 @@ test("an action goes with the peer's own guards and nothing else", async () => {
   const seen = [];
   const fetch = async (url, init) => { seen.push({ url, init }); return { ok: true, status: 200, json: async () => ({ ok: true }) }; };
   const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch });
-  const r = await p.post('/api/gate/answer', { ticket: 'ACME-2', choice: 1 });
+  const r = await p.post('/api/merge/approve', { ticket: 'ACME-2', choice: 1 });
   assert.deepEqual(r, { status: 200, body: { ok: true } });
-  assert.equal(seen[0].url, 'http://127.0.0.1:4319/api/gate/answer');
+  assert.equal(seen[0].url, 'http://127.0.0.1:4319/api/merge/approve');
   assert.equal(seen[0].init.method, 'POST');
   assert.deepEqual(seen[0].init.headers, { 'content-type': 'application/json', origin: 'http://127.0.0.1:4319' });
   assert.equal(seen[0].init.body, '{"ticket":"ACME-2","choice":1}');
@@ -198,9 +198,9 @@ test('a peer behind a tunnel is not reached before the tunnel has a port, then i
   await p.settle();
   assert.equal(seen[0].url, 'http://127.0.0.1:50123/api/sessions');
   assert.equal(p.status().online, true);
-  await p.post('/api/gate/answer', {});
+  await p.post('/api/merge/approve', {});
   assert.equal(seen.at(-1).origin, 'http://127.0.0.1:50123');                   // the Origin follows the port
   p.retarget('http://127.0.0.1:50999');                                         // the port moved (it was taken)
-  await p.post('/api/gate/answer', {});
-  assert.deepEqual([seen.at(-1).url, seen.at(-1).origin, p.status().url], ['http://127.0.0.1:50999/api/gate/answer', 'http://127.0.0.1:50999', 'http://127.0.0.1:50999']);
+  await p.post('/api/merge/approve', {});
+  assert.deepEqual([seen.at(-1).url, seen.at(-1).origin, p.status().url], ['http://127.0.0.1:50999/api/merge/approve', 'http://127.0.0.1:50999', 'http://127.0.0.1:50999']);
 });

@@ -106,16 +106,21 @@ test("an action on a peer's row goes to that peer, under the guards it applies t
   const posts = () => seen.filter(r => r.method === 'POST');
   const before = posts().length;
 
-  const gate = { ticket: 'ACME-21', choice: 0, question: 'Approve?', options: ['Approve', 'Revise'] };
-  const r = await post('/api/gate/answer', { ...gate, machine: 'worker' });
+  const gate = { ticket: 'ACME-21' };
+  const r = await post('/api/merge/approve', { ...gate, machine: 'worker' });
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, did: '/api/gate/answer', machine: 'worker' });
+  assert.deepEqual(await r.json(), { ok: true, did: '/api/merge/approve', machine: 'worker' });
   const sent = posts().at(-1);
-  assert.equal(sent.url, '/api/gate/answer');
+  assert.equal(sent.url, '/api/merge/approve');
   assert.deepEqual(JSON.parse(sent.body), gate);                     // `machine` stays here
   assert.equal(sent.headers.host, `127.0.0.1:${peerPort}`);
   assert.equal(sent.headers.origin, `http://127.0.0.1:${peerPort}`);  // what the peer's actionBody wants
   assert.match(sent.headers['content-type'], /^application\/json/);
+
+  // A removed action is not handed on, whatever machine it names.
+  const count = posts().length;
+  assert.equal((await post('/api/gate/answer', { ticket: 'ACME-21', machine: 'worker' })).status, 404);
+  assert.equal(posts().length, count);
 
   // The same pane id on both machines: only the one naming the peer goes there.
   const peerJump = await (await post('/api/herdr/focus', { pane: 'w1:p1', machine: 'worker' })).json();

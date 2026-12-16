@@ -123,16 +123,13 @@ test('task output is served only for a task the dashboard lists', async () => {
   assert.equal((await fetch(`${base}/api/task-output?id=..%2F..%2Fx`)).status, 404);
 });
 
-test('gate answers apply the same refusals, and refuse a ticket not at its plan gate', async () => {
-  const post = (headers, body = '{"ticket":"NOPE-1","choice":0,"question":"q","options":["a"]}') => fetch(`${base}/api/gate/answer`,
-    { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body });
-  assert.equal((await fetch(`${base}/api/gate/answer`)).status, 403);
-  assert.equal((await post({ origin: 'http://evil.example' })).status, 403);
+test('the routes that typed into or answered a session are gone', async () => {
   const origin = `http://${new URL(base).host}`;
-  assert.equal((await post({ origin }, '{"ticket":"NOPE-1"}')).status, 400);
-  const r = await post({ origin });
-  assert.equal(r.status, 409);
-  assert.match((await r.json()).reason, /isn't at its plan gate/);
+  for (const path of ['/api/gate/answer', '/api/session/say', '/api/session/interrupt']) {
+    const r = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: '{"id":"x","text":"hi"}' });
+    assert.equal(r.status, 404, path);
+  }
+  assert.equal((await fetch(`${base}/api/say`)).status, 404);
 });
 
 test('merge approval: the fixed prompt reads as an approval, and the endpoint refuses a ticket not at review·merge', async () => {

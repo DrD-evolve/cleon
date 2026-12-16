@@ -5,7 +5,7 @@ import { join, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listSessions } from './lib/sessions.mjs';
 import { hostname, tmpdir, homedir } from 'node:os';
-import { herdrSnapshot, herdrFocus, paneForPid, agentForSession, panePids, herdr, herdrMachines } from './lib/herdr.mjs';
+import { herdrSnapshot, herdrFocus, paneForPid, herdr, herdrMachines } from './lib/herdr.mjs';
 import { raiseHerdrWindow, raiseCwdWindow, raiseFolderWindow, raiseClassWindow, raiseHerdrClient, raisePidWindow, raiseHerdrAnywhere,
   closeClassWindows, placeClassWindow, raisePeerHerdr } from './lib/vscode.mjs';
 import { herdrVersions, herdrExec, pauseState, restartServer, bringUpToDate } from './lib/herdr-update.mjs';
@@ -15,7 +15,6 @@ import { sampleResources } from './lib/resources.mjs';
 import { EXCLUDE_SRC } from './lib/config.mjs';
 import { sampleDocker, pruneDocker, removeImage, watchDockerEvents } from './lib/docker.mjs';
 import { listAttention } from './lib/attention.mjs';
-import { answerGate } from './lib/gate.mjs';
 import { EXCLUDE, GIT_DIR, ROOT, excludesFolder } from './lib/config.mjs';
 import { execFile } from './lib/bin.mjs'; // not node's: see lib/bin.mjs
 import { taskOutput } from './lib/tasks.mjs';
@@ -481,32 +480,9 @@ async function updateHerdr() {
     });
   } finally { herdrUpdating = false; }
 }
-// Plan gate answers. The browser names a ticket and an option; the pane is worked out here, from the
-// ticket's worker session, so a request can only ever reach a worker that is at its plan gate.
+// Merge approval's herdr call: the command's output, or why it failed.
 const herdrCall = args => new Promise(resolve => execFile('herdr', args, { timeout: 8000, windowsHide: true, maxBuffer: 4e6 },
   (err, out, errOut) => resolve({ ok: !err, out, reason: (errOut || err?.message || '').trim().split('\n')[0] })));
-let gateBusy = false;
-async function answerPlanGate({ ticket, choice, question, options }) {
-  const t = (await listRuns()).runs.flatMap(r => r.tickets).find(t => t.ticket === ticket && !t.stale);
-  if (!t || t.step !== 'plan-gate' || t.held) return { ok: false, reason: `${ticket} isn't at its plan gate` };
-  const [sessions, snap] = [await listSessions(), await herdrSnapshot()];
-  const w = (await listWorkers((await listRuns()).runs, snap, sessions))[ticket];
-  const s = w && sessions.find(x => x.id === w.sessionId && x.alive);
-  if (!s) return { ok: false, reason: "the ticket's worker session isn't running" };
-  if (excludesFolder(s.cwd ?? '')) return { ok: false, reason: 'excluded session' };
-  const live = sessions.filter(x => x.alive);
-  const agent = await agentForSession(s, snap, live, panePids());
-  if (!agent) return { ok: false, reason: "the worker isn't in a herdr pane; answer it there" };
-  if (gateBusy) return { ok: false, reason: 'another answer is being sent' };
-  gateBusy = true;
-  try {
-    return await answerGate({ question, options }, choice, {
-      read: async () => (await herdrCall(['--session', agent.session, 'agent', 'read', agent.pane_id, '--source', 'visible'])).out,
-      key: k => herdrCall(['--session', agent.session, 'pane', 'send-keys', agent.pane_id, k]),
-      sleep: ms => new Promise(r => setTimeout(r, ms)),
-    });
-  } finally { gateBusy = false; }
-}
 // Merge approval: one fixed prompt to the epic's orchestrator, never text from the browser. The
 // wording is what mergeApprovals() recognises, so the ticket reads "merge approved" once it's sent.
 // CI is mentioned only while it's part of the merge: checks still running or failing, or CI that couldn't
@@ -739,7 +715,7 @@ export const server = createServer((req, res) => asking.run({ route: new URL(req
 // Actions you can take on a peer's row, with each one's body limit. The body names the row's machine; such an
 // action is checked here like any other, then handed to that peer (lib/peers.mjs `post`) without `machine`,
 // and the peer acts on its own machine under its own guards. Without `machine` it's this machine's.
-const FORWARDED = { '/api/gate/answer': 16_384, '/api/merge/approve': 1024, '/api/herdr/focus': 1024, '/api/session/focus': 1024, '/api/runs/restart': 1024 };
+const FORWARDED = { '/api/merge/approve': 1024, '/api/herdr/focus': 1024, '/api/session/focus': 1024, '/api/runs/restart': 1024 };
 async function forward(res, path, { machine, ...body }) {
   const peer = PEERS.find(p => p.name === machine);
   if (!peer) return json(res, { ok: false, reason: `no peer named ${typeof machine === 'string' ? machine : '(not a name)'}` }, 400);
@@ -845,16 +821,6 @@ async function handle(req, res) {
       const ofSessions = Object.values(await listSessionActivity(sessions)).flatMap(a => a.tasks);
       if (![...listed, ...ofSessions].some(k => k.id === id)) return json(res, { error: 'not a listed task' }, 404);
       return json(res, await taskOutput(id, 60) ?? { size: 0, at: null, lines: [] });
-    }
-    if (url.pathname === '/api/gate/answer') {
-      const body = await actionBody(req, res, 16_384);
-      if (!body) return;
-      const { ticket, choice, question, options } = body;
-      if (typeof ticket !== 'string' || !Number.isInteger(choice) || typeof question !== 'string'
-        || !Array.isArray(options) || !options.every(o => typeof o === 'string')) return json(res, { error: 'ticket, choice, question and options required' }, 400);
-      const r = await answerPlanGate({ ticket, choice, question, options });
-      runsShared.invalidate();
-      return json(res, r, r.ok ? 200 : 409);
     }
     if (url.pathname === '/api/merge/approve') {
       const body = await actionBody(req, res);

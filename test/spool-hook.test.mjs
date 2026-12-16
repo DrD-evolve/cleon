@@ -14,9 +14,12 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'cleon-spool-'));
 // A hung stand-in node may hold a handle on its folder for a moment on Windows: retry, then give up quietly.
 const cleanup = dir => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} };
 // Spawn the hook and measure until 'close' (what Claude Code waits for), not until the background node is done.
-const run = (payload, env = {}, input = JSON.stringify(payload)) => new Promise((resolve, reject) => {
+// An env value of undefined removes that variable. `script` and `cwd` let a test call the hook by another path.
+const run = (payload, env = {}, input = JSON.stringify(payload), { script = SCRIPT, cwd } = {}) => new Promise((resolve, reject) => {
   const t0 = Date.now();
-  const c = spawn('bash', [SCRIPT], { env: { ...process.env, MC_EXCLUDE: '', ...env } });
+  const e = { ...process.env, MC_EXCLUDE: '', ...env };
+  for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k];
+  const c = spawn('bash', [script], { env: e, cwd });
   let stdout = '', stderr = '';
   c.stdout.on('data', d => { stdout += d; });
   c.stderr.on('data', d => { stderr += d; });
@@ -131,5 +134,84 @@ test('a session id with a path separator writes nothing', opts, async () => {
   silent(await run(ask({ session_id: 'a/b' }), { MC_SPOOL_DIR: join(dir, 'spool') }));
   await sleep(NOTHING_MS);
   assert.deepEqual(files(dir), []);
+  cleanup(dir);
+});
+
+test('with MC_EXCLUDE in neither the environment nor <spool>/.exclude, nothing is recorded', opts, async () => {
+  const dir = tmp();
+  silent(await run(ask(), { MC_SPOOL_DIR: dir, MC_EXCLUDE: undefined }));
+  await sleep(NOTHING_MS);
+  assert.deepEqual(files(dir), []);
+  cleanup(dir);
+});
+
+test('<spool>/.exclude, as Cleon writes it, keeps a matching cwd out when the session has no MC_EXCLUDE', opts, async () => {
+  const dir = tmp();
+  writeFileSync(join(dir, '.exclude'), String.raw`secret[\s_-]?project`);
+  silent(await run(ask({ cwd: 'C:\\dev\\ACME\\Secret Project' }), { MC_SPOOL_DIR: dir, MC_EXCLUDE: undefined }));
+  await sleep(NOTHING_MS);
+  assert.deepEqual(files(dir), ['.exclude']);
+  silent(await run(ask({ session_id: 'sess-ok', cwd: 'C:\\dev\\ACME\\app' }), { MC_SPOOL_DIR: dir, MC_EXCLUDE: undefined }));
+  assert.ok(await until(() => files(dir).includes('sess-ok.json')), 'a folder the pattern does not match was not recorded');
+  cleanup(dir);
+});
+
+test('an empty <spool>/.exclude (MC_EXCLUDE unset in Cleon) records', opts, async () => {
+  const dir = tmp();
+  writeFileSync(join(dir, '.exclude'), '');
+  silent(await run(ask(), { MC_SPOOL_DIR: dir, MC_EXCLUDE: undefined }));
+  assert.ok(await until(() => files(dir).includes('sess-1.json')), 'record never written');
+  cleanup(dir);
+});
+
+test('a Windows (backslash) script path runs the hook beside it, never a cleon-spool.cjs in the session folder', opts, async () => {
+  const dir = tmp(), hooks = join(dir, 'hooks'), work = join(dir, 'work'), spool = join(dir, 'spool');
+  mkdirSync(hooks); mkdirSync(work);
+  for (const f of ['cleon-spool.sh', 'cleon-spool.cjs']) writeFileSync(join(hooks, f), readFileSync(new URL(`../hooks/${f}`, import.meta.url)));
+  const marker = join(dir, 'decoy-ran');
+  writeFileSync(join(work, 'cleon-spool.cjs'), `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x');`);
+  silent(await run(ask(), { MC_SPOOL_DIR: spool }, undefined, { script: join(hooks, 'cleon-spool.sh').replace(/\//g, '\\'), cwd: work }));
+  assert.ok(await until(() => files(spool).includes('sess-1.json')), 'the hook beside the script did not run');
+  assert.equal(existsSync(marker), false, 'the session folder\'s cleon-spool.cjs ran');
+  cleanup(dir);
+});
+
+test('a relative MC_SPOOL_DIR writes nothing (it would land in the session\'s project)', opts, async () => {
+  const dir = tmp();
+  silent(await run(ask(), { MC_SPOOL_DIR: 'spool-rel' }, undefined, { cwd: dir }));
+  await sleep(NOTHING_MS);
+  assert.deepEqual(files(dir), []);
+  cleanup(dir);
+});
+
+test('an answer whose PostToolUse lands before the background write leaves no record behind', opts, async () => {
+  const dir = tmp();
+  silent(await run({ session_id: 'sess-1', cwd: 'C:/x', hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_1' }, { MC_SPOOL_DIR: dir }));
+  assert.ok(await until(() => files(dir).includes('.toolu_1.done')), 'no tombstone');
+  silent(await run(ask({ tool_use_id: 'toolu_1' }), { MC_SPOOL_DIR: dir }));
+  assert.ok(await until(() => files(dir).length === 0), `left: ${files(dir)}`);
+  // The usual order (write, then answer) removes the record and leaves no tombstone.
+  silent(await run(ask({ tool_use_id: 'toolu_2' }), { MC_SPOOL_DIR: dir }));
+  assert.ok(await until(() => files(dir).includes('sess-1.json')), 'record never written');
+  silent(await run({ session_id: 'sess-1', cwd: 'C:/x', hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_2' }, { MC_SPOOL_DIR: dir }));
+  assert.ok(await until(() => files(dir).length === 0), `left: ${files(dir)}`);
+  cleanup(dir);
+});
+
+test('a record is capped: 4 questions, 10 options, bounded text', opts, async () => {
+  const dir = tmp();
+  // Over every cap, yet under the 64 KB a pipe holds (a larger payload can be cut off once the hook exits: see the script).
+  const x = n => 'x'.repeat(n);
+  const q = { header: x(300), question: x(4500), multiSelect: false, options: Array.from({ length: 12 }, () => ({ label: x(300), description: x(1100) })) };
+  const small = { header: 'h', question: 'q?', options: [{ label: 'A' }] };
+  silent(await run(ask({ tool_input: { questions: [q, small, small, small, small, small] } }), { MC_SPOOL_DIR: dir }));
+  assert.ok(await until(() => files(dir).includes('sess-1.json')), 'record never written');
+  const rec = JSON.parse(readFileSync(join(dir, 'sess-1.json'), 'utf8'));
+  assert.equal(rec.questions.length, 4);
+  assert.equal(rec.questions[0].options.length, 10);
+  assert.equal(rec.questions[0].header.length, 200);
+  assert.equal(rec.questions[0].question.length, 4000);
+  assert.equal(rec.questions[0].options[0].label.length, 200);
+  assert.equal(rec.questions[0].options[0].description.length, 1000);
   cleanup(dir);
 });

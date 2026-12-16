@@ -9,25 +9,29 @@
 # description). The payload and tool_input are never copied; cwd and transcript_path are never stored.
 # The work is in the sibling cleon-spool.cjs.
 #
-# Spool folder: MC_SPOOL_DIR, else ~/.cleon/spool. A cwd matching MC_EXCLUDE is never recorded.
-# Always exits 0 and prints nothing (a hook must never disturb a session). It returns as soon as bash has read
-# stdin: the write happens in a background node (about 0.5 s later on a slow machine), so a hung or slow node
-# never delays the session, and the record may land shortly after the dialog shows. "timeout 3" only reaps a
-# hung node. No command substitution anywhere: each fork costs 0.3-0.8 s on Windows. The remaining cost is
+# Spool folder: MC_SPOOL_DIR (absolute), else ~/.cleon/spool. A cwd matching MC_EXCLUDE is never recorded: the pattern is
+# read from <spool>/.exclude, which Cleon writes when MC_SPOOL=1 (a session's environment does not carry Cleon's .env),
+# and from MC_EXCLUDE in the hook's own environment. With neither, nothing is recorded.
+# Always exits 0 and prints nothing (a hook must never disturb a session). It returns at once: stdin goes straight to
+# a background node, which reads it and writes (about 0.5 s later on a slow machine), so a hung or slow node never
+# delays the session, and the record may land shortly after the dialog shows. bash never reads stdin itself: its
+# read builtin takes a pipe a byte at a time (about 8 ms per KB here, so a long prompt or final message held the
+# turn). The cost: a payload larger than a pipe holds (64 KB) can be cut off once the hook exits, and node then records
+# or deletes nothing for that call. Register it only for the events in docs/SESSION-INPUT.md: each call starts a node.
+# "timeout 3" only reaps
+# a hung node. No command substitution anywhere: each fork costs 0.3-0.8 s on Windows. The remaining cost is
 # bash's own startup, paid by every command hook.
-IFS= read -r -d '' INPUT
-# Most hook calls are for other tools: skip starting node unless the payload names an event or tool we act on.
-case "$INPUT" in
-  *AskUserQuestion*|*UserPromptSubmit*|*Stop*) ;;
+# The script's own folder, written with / or \ (a Windows path in the hook command). With neither, write nothing:
+# falling back to "." would run a cleon-spool.cjs from the session's folder, which any repo it opens could hold.
+case "${BASH_SOURCE[0]}" in
+  */*|*\\*) DIR=${BASH_SOURCE[0]%[/\\]*} ;;
   *) exit 0 ;;
 esac
-DIR=.
-case "${BASH_SOURCE[0]}" in */*) DIR=${BASH_SOURCE[0]%/*} ;; esac
 if command -v node >/dev/null 2>&1; then
   if command -v timeout >/dev/null 2>&1; then
-    timeout 3 node "$DIR/cleon-spool.cjs" <<<"$INPUT" >/dev/null 2>&1 &
+    timeout 3 node "$DIR/cleon-spool.cjs" <&0 >/dev/null 2>&1 &
   else
-    node "$DIR/cleon-spool.cjs" <<<"$INPUT" >/dev/null 2>&1 &
+    node "$DIR/cleon-spool.cjs" <&0 >/dev/null 2>&1 &
   fi
 fi
 exit 0

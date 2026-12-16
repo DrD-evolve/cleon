@@ -416,7 +416,8 @@ async function withProgress(orch, workers) {
   await Promise.all(listedTasks(orch, workers).map(async k => { k.out = await taskOutput(k.id); }));
 }
 async function orchestrators() {
-  const o = await listOrchestrators(await sessionsShared(), await herdrShared());
+  const [sessions, snap] = await Promise.all([sessionsShared(), herdrShared()]);
+  const o = await listOrchestrators(sessions, snap);
   await withProgress(o, {});
   return o;
 }
@@ -859,9 +860,9 @@ async function handle(req, res) {
     // The last lines of one background task's output, only for a task the dashboard lists now.
     if (url.pathname === '/api/task-output') {
       const id = url.searchParams.get('id');
-      const listed = listedTasks(await listOrchestrators(await sessionsShared(), await herdrShared()),
-        await listWorkers((await runsShared()).runs, await herdrShared(), await sessionsShared()));
-      const ofSessions = Object.values(await listSessionActivity(await sessionsShared())).flatMap(a => a.tasks);
+      const [sessions, snap, { runs }] = await Promise.all([sessionsShared(), herdrShared(), runsShared()]);
+      const listed = listedTasks(await listOrchestrators(sessions, snap), await listWorkers(runs, snap, sessions));
+      const ofSessions = Object.values(await listSessionActivity(sessions)).flatMap(a => a.tasks);
       if (![...listed, ...ofSessions].some(k => k.id === id)) return json(res, { error: 'not a listed task' }, 404);
       return json(res, await taskOutput(id, 60) ?? { size: 0, at: null, lines: [] });
     }

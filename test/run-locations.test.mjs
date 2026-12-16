@@ -12,13 +12,13 @@ const RUNS = pathToFileURL(join(import.meta.dirname, '..', 'lib', 'runs.mjs')).h
 const SRC = `
 const { runLocations, verifyCommandFor } = await import(${JSON.stringify(RUNS)});
 const dirs = JSON.parse(process.env.ASK_DIRS), cmd = {};
-const { verify } = await runLocations();
+const { verify, repos, agents } = await runLocations();
 for (const d of dirs) cmd[d] = await verifyCommandFor(d);
-console.log(JSON.stringify({ verify, cmd }));
+console.log(JSON.stringify({ verify, cmd, repos, agents }));
 process.exit(0);`;
 
 // repos: { 'ACME-a': config object (written as JSON), or a function of the temp folder returning one, or null (unreadable:
-// a folder in the file's place), or undefined (no file) }, in readdir's (alphabetical) order. Returns { verify, cmd, global, key } for the global runs folder and any `ask` dirs.
+// a folder in the file's place), or undefined (no file) }, in readdir's (alphabetical) order. Returns { verify, cmd, repos, agents, global, key } for the global runs folder and any `ask` dirs.
 async function lookup(repos, ask = []) {
   const tmp = await mkdtemp(join(os.tmpdir(), 'cleon-run-loc-'));
   try {
@@ -43,8 +43,8 @@ async function lookup(repos, ask = []) {
         MC_ORCH_ADAPTER: '', USERPROFILE: home, HOME: home, ASK_DIRS: JSON.stringify(dirs),
       },
     });
-    const { verify, cmd } = JSON.parse(out.trim().split('\n').pop());
-    return { verify, cmd, global, own: dirs.slice(1), tmp, key: d => resolve(d).toLowerCase() };
+    const { verify, cmd, repos: counted, agents } = JSON.parse(out.trim().split('\n').pop());
+    return { verify, cmd, repos: counted, agents, global, own: dirs.slice(1), tmp, key: d => resolve(d).toLowerCase() };
   } finally { await rm(tmp, { recursive: true, force: true }); }
 }
 const checks = c => ({ checks: { verify_command: c } });
@@ -102,10 +102,13 @@ test('runLocations: a repo whose config is not valid JSON is skipped, not counte
 });
 
 test('runLocations: a repo whose config is not a JSON object is skipped, not counted as disagreeing', async () => {
-  for (const raw of ['[]', '5', '"x"', 'true']) {
-    const r = await lookup({ 'ACME-a': checks('npm test'), 'ACME-b': raw });
+  // null, false, 0 and "" parse to falsy values, which were skipped already; they are checked to stay that way.
+  for (const raw of ['[]', '5', '"x"', 'true', 'null', 'false', '0', '""']) {
+    const r = await lookup({ 'ACME-a': { agents: { planner: { model: 'm' } }, ...checks('npm test') }, 'ACME-b': raw });
     assert.equal(r.cmd[r.global], 'npm test', raw);
     assert.deepEqual(r.verify, { [r.key(r.global)]: 'npm test' }, raw);
+    assert.deepEqual(r.repos.map(p => p.split(/[\\/]/).pop()), ['ACME-a'], raw); // ACME-b is not counted as a repo
+    assert.equal(r.agents[r.key(r.global)]?.planner.model, 'm', raw); // and does not make the folder's agents unknown
   }
 });
 

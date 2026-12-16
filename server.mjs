@@ -1,6 +1,6 @@
 // Cleon — local-only dashboard server. Binds to 127.0.0.1; no auth, no cloud calls.
 import { createServer } from 'node:http';
-import { readFile, stat, mkdir, appendFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listSessions } from './lib/sessions.mjs';
@@ -17,7 +17,6 @@ import { sampleDocker, pruneDocker, removeImage, watchDockerEvents } from './lib
 import { listAttention } from './lib/attention.mjs';
 import { writeExclude } from './lib/spool.mjs';
 import { answerGate } from './lib/gate.mjs';
-import { say, interrupt } from './lib/say.mjs';
 import { EXCLUDE, GIT_DIR, ROOT, excludesFolder } from './lib/config.mjs';
 import { execFile } from './lib/bin.mjs'; // not node's: see lib/bin.mjs
 import { taskOutput } from './lib/tasks.mjs';
@@ -47,7 +46,6 @@ import { scanUsage, usageInput, usageReport, weekDrift, codexStatus } from './li
 import { runScan, runClaude, stopScans, readState, writeState, filingsIn, inboxView, ingestCommand, projectId, parseHours, slotOf, nextScan,
   scanUsageFiles, usd as scanUsd, localDate, scanEnv } from './lib/scan.mjs';
 import { SCAN_ON, SCAN_HOURS_SRC, SCAN_MODEL, SCAN_BUDGET, MATCH_ON, SPOOL_ON } from './lib/config.mjs';
-import { SAY_ON } from './lib/config.mjs';
 import { TODAY_ON, TODAY_HOUR_SRC, TODAY_DAY_SRC, TODAY_READ_SRC, TODAY_MODEL, TODAY_BUDGET_SRC } from './lib/config.mjs';
 import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, hideExcludedProjects, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
 import { collectExcerpts, namesExcluded, parseRead } from './lib/today-excerpts.mjs';
@@ -546,22 +544,6 @@ async function approveMerge({ ticket }) {
 }
 const HOST = process.env.MC_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.MC_PORT ?? 4317);
-// Say (lib/say.mjs): this machine only, never in FORWARDED. Every guard is in say(); this wires it to herdr. The audit log
-// keeps the text, one JSON line per send or interrupt, per Cleon port.
-const SAY_OFF = { ok: false, reason: 'Say is off (MC_SAY=1 in .env turns it on)' };
-const sayDeps = {
-  sessions: () => listSessions(),
-  snapshot: () => herdrSnapshot(),
-  agentFor: (s, snap, live) => agentForSession(s, snap, live, panePids()),
-  excluded: cwd => excludesFolder(cwd),
-  prompt: (a, text) => herdrCall(['--session', a.session, 'agent', 'prompt', a.pane_id, text]),
-  key: (a, k) => herdrCall(['--session', a.session, 'agent', 'send-keys', a.pane_id, k]),
-  log: async entry => {
-    const file = join(HERE, 'data', `say-log-${PORT}.jsonl`);
-    await mkdir(join(file, '..'), { recursive: true });
-    await appendFile(file, `${JSON.stringify(entry)}\n`);
-  },
-};
 // The planner's cwd, one per port so two servers never share (or delete) each other's Claude project folder, and that
 // folder as the child sees it: CLAUDE_CONFIG_DIR is read from the child's environment, which leaves out what .env set.
 const plannerPlace = () => {
@@ -712,7 +694,6 @@ const routes = {
   '/api/usage': () => usage(),
   '/api/today': () => todayPayload(), // this machine only: never forwarded or merged
   '/api/week': () => weekPayload(), // this machine only, too
-  '/api/say': () => ({ on: SAY_ON }),
   // Its own route: the week routes never wait on the transcript scan. Outcome projects come from the week file, never from the plan's copy.
   '/api/week/drift': async () => { if (!TODAY_ON) return TODAY_OFF; const now = Date.now(), { files, projects } = await usageFiles(), v = weekView(await weekState(), now, EXCLUDE, projects.map(p => p.name)); return { on: true, drift: weekDrift(files, { projects, outcomes: v.outcomes, week: v.week, now, exclude: EXCLUDE, peers: PEERS.length, links: v.links }), folders: projects.map(p => p.name).filter(n => !namesExcluded(n, EXCLUDE)).sort() }; },
   '/api/inbox': () => inboxPayload(), // this machine only: never forwarded or merged
@@ -882,16 +863,6 @@ async function handle(req, res) {
       if (typeof body.ticket !== 'string') return json(res, { error: 'ticket required' }, 400);
       const r = await approveMerge({ ticket: body.ticket });
       runsShared.invalidate();
-      return json(res, r, r.ok ? 200 : 409);
-    }
-    // Say: type a line into a session, or press Escape in a working one. This machine only (not in FORWARDED, so a body
-    // naming a machine is never handed on), under /api/ so readAllowed applies. Off, both answer 409 before anything runs.
-    if (url.pathname === '/api/session/say' || url.pathname === '/api/session/interrupt') {
-      if (!SAY_ON) return json(res, SAY_OFF, 409);
-      const typing = url.pathname.endsWith('say');
-      const body = await actionBody(req, res, typing ? 4096 : 1024);
-      if (!body) return;
-      const r = await (typing ? say({ id: body.id, text: body.text }, sayDeps) : interrupt({ id: body.id }, sayDeps));
       return json(res, r, r.ok ? 200 : 409);
     }
     // The project page's file tree and text preview (lib/project-tree.mjs). This machine only: not in FORWARDED_READS, so a

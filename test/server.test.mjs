@@ -184,11 +184,14 @@ test('endpoints asked at once share one herdr read (the page asks four of them e
       process.env.PATH = path;
       return t.skip('herdr is reachable from this test env');
     }
+    // An earlier test may have left a herdr read cached or running: start cold, so the burst must make exactly one.
+    const { forgetHerdr } = await import('../server.mjs');
+    forgetHerdr();
     const from = recorder.rev;
     const rs = await Promise.all(['/api/herdr', '/api/herdr', '/api/attention', '/api/workers'].map(p => fetch(`${base}${p}`)));
     assert.ok(rs.every(r => r.ok));
     const lists = recorder.since(from).filter(e => e.kind === 'program' && e.what.startsWith('herdr session list'));
-    assert.ok(lists.length <= 1, `${lists.length} herdr session lists`);
+    assert.equal(lists.length, 1, `${lists.length} herdr session lists`);
   } finally {
     process.env.PATH = path;
     await rm(dir, { recursive: true, force: true });

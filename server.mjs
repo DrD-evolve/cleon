@@ -70,6 +70,7 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 // for a moment: the herdr snapshot is a herdr process per session, the session list a file read and
 // a pid check per session, the repo scan two git processes per repo. Actions read their own fresh copy.
 const herdrShared = cached(() => herdrSnapshot(), 2000);
+export const forgetHerdr = () => herdrShared.invalidate(); // tests: the next herdr read starts afresh
 const sessionsShared = cached(() => listSessions(), 1000);
 // The run folders: one poll reads them from several routes. A route that changes a run reads its own fresh copy
 // (listRuns()) and calls runsShared.invalidate() after, so the next poll shows the result.

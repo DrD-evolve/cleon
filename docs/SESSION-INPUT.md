@@ -80,6 +80,9 @@ spool is metadata-only: a record is built field by field and the payload is neve
 
 ## The prototype
 
+Removed 2026-12-16 (see the last section): none of these files, variables or buttons exist now. Kept as the record
+of what was built.
+
 In the repo: `hooks/cleon-spool.sh` and `hooks/cleon-spool.cjs` (the hook), `lib/spool.mjs` (reads the folder),
 and `listAttention`'s preference for a spool record over the pane scrape. `MC_SPOOL=1` turns the reading on and
 `MC_SPOOL_DIR` moves the folder (default `~/.cleon/spool`). Off by default.
@@ -123,6 +126,8 @@ runs in herdr panes, usage would run through the SDK's billing and auth path, an
    user-level hook runs on every tool call of every session.
 
 ## Decision
+
+Superseded 2026-12-16 by the last section.
 
 **Adopt B** for dialog contents. Keep herdr and Claude's own status for "is it waiting", and keep the scrape as
 the fallback where no hook is installed.

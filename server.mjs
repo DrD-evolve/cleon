@@ -15,7 +15,6 @@ import { sampleResources } from './lib/resources.mjs';
 import { EXCLUDE_SRC } from './lib/config.mjs';
 import { sampleDocker, pruneDocker, removeImage, watchDockerEvents } from './lib/docker.mjs';
 import { listAttention } from './lib/attention.mjs';
-import { writeExclude } from './lib/spool.mjs';
 import { answerGate } from './lib/gate.mjs';
 import { EXCLUDE, GIT_DIR, ROOT, excludesFolder } from './lib/config.mjs';
 import { execFile } from './lib/bin.mjs'; // not node's: see lib/bin.mjs
@@ -45,7 +44,7 @@ import { processMetrics, processInputs } from './lib/metrics.mjs';
 import { scanUsage, usageInput, usageReport, weekDrift, codexStatus } from './lib/usage.mjs';
 import { runScan, runClaude, stopScans, readState, writeState, filingsIn, inboxView, ingestCommand, projectId, parseHours, slotOf, nextScan,
   scanUsageFiles, usd as scanUsd, localDate, scanEnv } from './lib/scan.mjs';
-import { SCAN_ON, SCAN_HOURS_SRC, SCAN_MODEL, SCAN_BUDGET, MATCH_ON, SPOOL_ON } from './lib/config.mjs';
+import { SCAN_ON, SCAN_HOURS_SRC, SCAN_MODEL, SCAN_BUDGET, MATCH_ON } from './lib/config.mjs';
 import { TODAY_ON, TODAY_HOUR_SRC, TODAY_DAY_SRC, TODAY_READ_SRC, TODAY_MODEL, TODAY_BUDGET_SRC } from './lib/config.mjs';
 import { runPlanner, plannerReadDir, removePlannerFiles, removePlannerFilesSync, readToday, writeToday, autoRunDue, hideExcludedProjects, withAttempt, nextAuto, singleRun, parseBudget, parseHour, parseDay } from './lib/today-plan.mjs';
 import { collectExcerpts, namesExcluded, parseRead } from './lib/today-excerpts.mjs';
@@ -1163,7 +1162,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   startTunnels().catch(e => console.warn(`MC_PEERS: couldn't start the SSH tunnels: ${e.message}`));
   watchDockerEvents();
-  if (SPOOL_ON) writeExclude().catch(e => console.warn(`MC_SPOOL: couldn't write the spool's exclusion file, so the hook records nothing: ${e.message}`));
   if (TODAY_ON) {
     console.log(`Today planner: on, from ${TODAY_HOUR}:00 with ${TODAY_MODEL}, up to ${TODAY_BUDGET} dollars a run, reading ${TODAY_READ.length ? TODAY_READ.join(' and ') : 'no project text'}`);
     if (!TODAY_HOURS.valid) console.warn('MC_TODAY_DAY is not HH:MM-HH:MM: using 08:00-17:00.');

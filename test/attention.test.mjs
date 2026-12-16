@@ -54,6 +54,27 @@ test('parseDialog ignores screens without a live dialog', () => {
   assert.equal(parseDialog(''), null);
 });
 
+test('parseDialog ignores a dialog quoted in session output: the footer must be the real one, at the bottom', () => {
+  const idle = ['', '────', '❯ ', '────', '  ~/acme tokens: 1K', '  ⏸ manual mode on'];
+  // Prose quoting the footer under an "Ask · Plan gate" list.
+  assert.equal(parseDialog(['⏺ The dialog looks like:', '  Ask · Plan gate', '', '  Approve?', '  ❯ 1. Approve', '  2. Revise',
+    '  Its footer reads "↑/↓ to navigate · enter to select · esc to cancel".', ...idle].join('\n')), null);
+  // A fixture printed in full, with a different prompt open below it.
+  assert.equal(parseDialog([screen('ask-single'), '', '⏺ Bash(rm -rf build)', '  Do you want to proceed?', '  ❯ 1. Yes', '    2. No', '',
+    '  Esc to cancel · Tab to amend'].join('\n')), null);
+  assert.equal(parseDialog([screen('ask-single'), ...idle].join('\n')), null);
+});
+
+test('parseDialog flags a multi-question dialog by its tab bar or its footer alone, wrapped or not', () => {
+  const body = ['', '  Which colour?', '  ❯ 1. Red', '    2. Blue', '    3. Type something else', ''];
+  const single = '  ↑/↓ to navigate · enter to select · esc to cancel';
+  for (const bar of [['  Ask  Colour   Size   Submit'], ['  Ask  Colour of the widget   Size of the widget   Material of the', '  widget   Submit']]) {
+    assert.equal(parseDialog([...bar, ...body, single].join('\n')).multi, true, bar.join('|'));
+  }
+  assert.equal(parseDialog(['  Ask · Colour', ...body, '  ↑/↓ to navigate · ←/→ to switch ·', '  enter to select · esc to cancel'].join('\n')).multi, true);
+  assert.equal(parseDialog(['  Ask · Colour', ...body, single].join('\n')).multi, false);
+});
+
 test('listAttention flags waiting or blocked sessions, with the question when herdr can show it', async () => {
   const sessions = [
     { id: 'a', name: 'ACME-175', alive: true, status: 'waiting', cwd: 'C:/dev/Development/Project Acme' },

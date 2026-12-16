@@ -130,7 +130,6 @@ herdr or Claude Code behaviour, and stay in the files listed.
 | A ticket with no `PR` file: its PRs are the ones you wrote in a repo that has `repoConfig` under `MC_ROOT`, whose `origin` branch names it (`[A-Z]+-\d+`, any position). A repo with no config file isn't asked. A variant with lowercase ids or ids outside the branch name needs its own `branchTicket` | *adapter* `branchTicket`; `lib/runs.mjs` `cachedFoundPrs`, `ticketPrs` |
 | Hand-run self-reviews live in `<runs_root>/delegate/<TICKET>/REVIEW_REPORT.md`; a ticket with only that folder counts when it has PRs of yours, so reviews of teammates' PRs stay out. A variant without the folder sets `reviewDir: null` | *adapter* `reviewDir`, `reviewReport`; `lib/runs.mjs` `collectReviewOnly`, `lib/metrics.mjs` |
 | Plan-gate dialog screen format | `lib/attention.mjs` `parseDialog`, fixture `test/fixtures/screens/plan-gate.txt` |
-| Plan gates are answered with `herdr pane send-keys <pane> down|up|enter`, one key per call, re-reading the pane (`herdr agent read`) between keys; the dialog uses ❯ for the selected option and "Enter to select" in its footer | `lib/gate.mjs`, `server.mjs` `answerPlanGate` |
 | Merges are approved by sending the orchestrator "Merge PR #N for TICKET." (plus " when its CI is green" while checks are running or failing, or when CI couldn't be read: no checks entry, because the SCM lookup failed or there's no SCM access) with `herdr agent prompt`; the orchestrator must act on that wording, and `mergeApprovals` must recognise it. The PR number comes from the URL (`prNumber()`, either host) | `server.mjs` `approveMerge`, `lib/orchestrators.mjs` `mergeApprovals` |
 | Background task output is written by Claude Code to `<os tmp>/claude/<project>/<session>/tasks/<task id>.output` (task ids are read from the launch acknowledgement in the transcript) | `lib/tasks.mjs`, `lib/orchestrators.mjs` `parseActivity` |
 | Flow step detail (model and effort per step): the adapter's `files.launch` (the ticket folder's `LAUNCH_implement` / `LAUNCH_review`, `role= model= effort=` lines), the repo config's `agents.<role>.model` / `.effort` (`agents.orchestrator.effort` read as the planner's; its `.model` ignored), transcripts' `assistant` records (`message.model` and `effort` / `perTurnEffort` on the record), the subagent transcripts under `<session>/subagents/`, and the worker's plan-gate answer (the tool result of its AskUserQuestion with header "Plan gate"), where planning ends; `agents.reviewer.executor` `codex` gives the reviewer the planner's values, and `agents.implementer.executor` `codex` makes a reached implementing step show "—" with a reason (the runner subagent's Claude model isn't what made the edits) | *adapter* `roleOfStep`, `actorOf`, `roleConfig`, `launchOf`, `configured`, `replyOf`, `gateAnswerOf`, `boundaryOf`, `stepWindow`; `lib/stepmodel.mjs` |
@@ -190,7 +189,7 @@ Cleon stays on its own loopback, and yours reads it through an SSH local forward
   session activity. The header shows each peer as up or offline, and a peer that stops answering has its rows
   hidden until it answers again. A peer on an older Cleon stays up. Only what it doesn't serve yet is left out,
   and its tooltip names those parts, so the two machines can be updated one at a time.
-- **Handed to the worker's Cleon:** plan gates, merge approvals, jumps and orchestrator restarts on its rows.
+- **Handed to the worker's Cleon:** merge approvals, jumps and orchestrator restarts on its rows.
   A jump focuses the herdr pane there and opens no window there. This machine then raises and flashes its own
   herdr window that is switched to the worker (the worker's saved machine, picked in herdr's sidebar), which
   follows the focus. The window is found by its title, `<worker's host>: <workspace label>`. The host comes
@@ -315,40 +314,6 @@ calendar plus Cleon's candidates (`lib/today.mjs`) into time boxes (`lib/today-p
   No new environment variable, CLI dependency or Windows-only piece.
 - **Cost:** about $0.15 a run on Sonnet at the scan's rates; unmeasured for this prompt. Measured on Sonnet with made-up calendar data: about $0.19 for a day with one 555-attendee meeting, $0.07 for a small day (budget 0.50).
 - **Windows:** an overrunning run is ended with `taskkill /T /F`, as the scan's is.
-
-## Say (optional)
-
-Off unless `MC_SAY=1`. A session's tile (this machine's sessions only) gets a one-line box with Send and Interrupt
-(`public/app.js`), served by `POST /api/session/say` and `POST /api/session/interrupt` (`lib/say.mjs`; this machine only, not in
-`FORWARDED`; `GET /api/say` says whether it is on). Send runs `herdr agent prompt <pane> <text>` and Interrupt runs
-`herdr agent send-keys <pane> esc`, both against the session's herdr session; the pane is found as for the plan gate
-(`agentForSession`), and the herdr agent's `agent_status` must be idle or done for Send and working for Interrupt.
-- **Refused before herdr is called:** an `MC_EXCLUDE` session, a session not in a herdr pane, text with a control
-  character or over 2000 characters, and text that looks like a typed merge authorization. The plugin's merge
-  authorization counts a typed prompt matching `/^\s*merge\s+#?(\d{1,9})\s*$/i` (its `merge-auth.sh`, `capture`), and a
-  prompt sent through herdr is recorded as typed by a human, so `looksLikeMergeAuth` refuses a superset of it (any number of
-  digits, also with Unicode format characters removed). If the plugin's matcher changes, change `lib/say.mjs` to match:
-  `test/say.test.mjs` compares `PLUGIN_MERGE_AUTH` with the `capture` matcher of every installed copy under
-  `~/.claude/plugins/cache/*/orchestration/*/scripts/shared/merge-auth.sh`, and skips when there is none (CI). A line ending
-  in a backslash is refused too: Claude Code reads backslash + Enter as a line break and keeps the line in its box unsent,
-  so the next Say would be appended to it (`merge\` then `12` arrives as the typed prompt `merge\n12`).
-- **Audit:** one JSON line per send or interrupt in `data/say-log-<port>.jsonl` (time, kind, session, project folder name,
-  length, and the text for a send). Refusals log nothing. A write that fails after herdr has sent still answers "sent", with a
-  warning on the tile. The Activity panel shows `(<n> chars)` in place of the text.
-- **No** new CLI dependency or Windows-only piece.
-
-## The question spool (optional)
-
-Off unless `MC_SPOOL=1`. A Claude Code hook, `hooks/cleon-spool.sh` (with `hooks/cleon-spool.cjs`), writes a
-metadata-only record of an open AskUserQuestion dialog to `MC_SPOOL_DIR` (default `~/.cleon/spool`), and
-`listAttention` prefers it over the pane scrape. Why, and what was observed: `docs/SESSION-INPUT.md`.
-
-- **Needs:** `bash` and `node` on the hook's `PATH`. Cleon does not install the hook; you add it to a Claude Code
-  settings file yourself (the snippet is in the note).
-- **Path:** `~/.cleon/spool` is new; `MC_SPOOL_DIR` (an absolute path) moves it, and both Cleon and the hook read it,
-  so set it where Claude Code runs too. At start, with `MC_SPOOL=1`, Cleon writes `MC_EXCLUDE` to `<spool>/.exclude`
-  for the hook, because sessions never load Cleon's `.env`; with no such file and no `MC_EXCLUDE` of its own, the hook
-  records nothing.
 
 ## CI
 
@@ -557,3 +522,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Say: an audit write that fails after herdr has sent answers sent, with a warning on the tile (`warning` in the reply), instead of a 500 that read as not sent. No new route, file or environment variable | 2026-12-15 |
 | Question spool spike (`docs/SESSION-INPUT.md`): `hooks/cleon-spool.sh` + `.cjs` write metadata-only AskUserQuestion records to `MC_SPOOL_DIR` (default `~/.cleon/spool`); `listAttention` prefers them over the pane scrape when `MC_SPOOL=1` (off by default). New environment variables `MC_SPOOL`, `MC_SPOOL_DIR`; new path `~/.cleon/spool`; the hook needs bash and node; not installed anywhere | 2026-12-15 |
 | Question spool: Cleon writes `MC_EXCLUDE` to `<spool>/.exclude` at start when `MC_SPOOL=1` (new file), and the hook records nothing without it or its own `MC_EXCLUDE`; `MC_SPOOL_DIR` must be absolute; the hook takes a backslash script path and no longer falls back to the session folder | 2026-12-15 |
+| Say, the question spool and plan-gate Answer removed: Cleon no longer types into, directs or answers a session (see `docs/SESSION-INPUT.md`, "Decision (2026-12-16)"). `POST /api/gate/answer`, `/api/session/say`, `/api/session/interrupt`, `GET /api/say`, `lib/say.mjs`, `lib/spool.mjs`, `lib/gate.mjs` and `hooks/` are gone, and `/api/gate/answer` is no longer forwarded to a peer. `MC_SAY`, `MC_SPOOL` and `MC_SPOOL_DIR` are no longer read; a leftover `data/say-log-<port>.jsonl` or `~/.cleon/spool` can be deleted. The plan gate in Flows shows its question and options and jumps to the pane; `parseDialog` stays for it and for the "awaiting you" line. Merge approval is unchanged. No new environment variable, CLI dependency or Windows-only piece | 2026-12-16 |

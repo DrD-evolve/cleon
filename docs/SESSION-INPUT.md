@@ -1,6 +1,6 @@
 # How Cleon learns what a session is asking
 
-Decision note. Status: decided 2026-12-15; the prototype is in the repo, off by default, installed nowhere.
+Decision note. Status: decided 2026-12-15; superseded 2026-12-16 (see the last section): the prototype and gate Answer are removed.
 
 ## Question
 
@@ -138,3 +138,19 @@ machine and spool folder, so the exclusion file exists (without it the hook reco
 follow-up for permission prompts, which needs a real one observed (Notification alone cannot tell them from questions).
 
 Rejected: keep scraping (already broken), and the SDK host (see C).
+
+## Decision (2026-12-16): observe, don't act
+
+This supersedes "Adopt B". Cleon observes: it shows what is waiting on you and where each ticket is. Answering a
+question, typing into a session and directing one happen in the Claude session itself. Merge approval and jumping
+to a pane are navigation and hand-off, and stay.
+
+Removed: the spool prototype (the hook, the spool reader and `MC_SPOOL`, `MC_SPOOL_DIR`), Say (`MC_SAY`) and the
+plan-gate Answer buttons (`POST /api/gate/answer`). The plan gate in Flows still shows its question, options and
+notes, with a jump to the pane.
+
+Why: a hook on every session, a spool folder to keep in step, questions forwarded between machines, and another
+screen-format dependency, all to save one switch to the pane.
+
+Kept: `parseDialog` in `lib/attention.mjs`, which reads the pane's screen for the read-only "awaiting you" line and
+the gate's question and options. The findings above stay as the record of what was observed.

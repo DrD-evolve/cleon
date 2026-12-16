@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 process.env.MC_EXCLUDE = String.raw`secret[\s_-]?project`;
 const { parseDialog, listAttention } = await import('../lib/attention.mjs');
 
-const PLAN_GATE = readFileSync(new URL('./fixtures/screens/plan-gate.txt', import.meta.url), 'utf8');
+const screen = name => readFileSync(new URL(`./fixtures/screens/${name}.txt`, import.meta.url), 'utf8');
+const PLAN_GATE = screen('plan-gate');
 
 test('parseDialog reads a plan-gate question and its options off a pane screen', () => {
   const d = parseDialog(PLAN_GATE);
@@ -19,6 +20,33 @@ test('parseDialog reads a plan-gate question and its options off a pane screen',
     'Change something else in the plan before any code is written.',
     'Stop; the worktree stays and nothing is committed.',
   ]);
+  assert.equal(d.multi, false);
+  assert.equal(d.cursor, 0);
+});
+
+test('parseDialog reads the 2.1.348 single-question screen (lowercase footer, "Ask · title", plain question)', () => {
+  const d = parseDialog(screen('ask-single'));
+  assert.equal(d.title, 'Plan gate');
+  assert.equal(d.question, 'Approve the plan for ACME-1 (widget refactor)?');
+  assert.deepEqual(d.options, ['Approve', 'Revise', 'Abort']);
+  assert.deepEqual(d.notes, ['Start implementing as planned', 'Change the plan first', 'Stop here']);
+  assert.equal(d.cursor, 0);
+  assert.equal(d.multi, false);
+  assert.equal(parseDialog(screen('ask-single-down')).cursor, 1);
+});
+
+test('parseDialog joins a 2.1.348 │-bordered long question', () => {
+  const d = parseDialog(screen('ask-long'));
+  assert.equal(d.title, 'Plan gate');
+  assert.match(d.question, /^Approve the plan for ACME-2\? It refactors the widget loader .* Reply Approve to start\.$/);
+  assert.deepEqual(d.options, ['Approve (Recommended)', 'Revise']);
+  assert.equal(d.multi, false);
+});
+
+test('parseDialog flags the 2.1.348 multi-question dialog', () => {
+  const d = parseDialog(screen('ask-multi'));
+  assert.equal(d.multi, true);
+  assert.deepEqual(d.options, ['Red', 'Blue']);
 });
 
 test('parseDialog ignores screens without a live dialog', () => {

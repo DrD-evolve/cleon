@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { answerGate } from '../lib/gate.mjs';
 
 // A simulated dialog: ↑/↓ move ❯, Enter closes it. `ignoreKeys` models a UI that drops input.
-function fakePane({ title = 'Plan gate', question = 'Plan written. Approve?', options = ['Approve', 'Revise', 'Abort'], cursor = 0, ignoreKeys = false, stuck = false, multi = false } = {}) {
+function fakePane({ title = 'Plan gate', question = 'Plan written. Approve?', options = ['Approve', 'Revise', 'Abort'], cursor = 0, ignoreKeys = false, stuck = false, multi = false, v2 = false } = {}) {
   const st = { cursor, open: true, keys: [] };
-  const screen = () => !st.open ? 'SELECTED' : [multi ? '← ☐ A  ☐ B  ✔ Submit →' : ` ☐ ${title}`, '', `│ ${question}`, '',
+  const screen = () => !st.open ? 'SELECTED' : v2 ? [multi ? '  Ask  A   B   Submit' : `  Ask · ${title}`, '', `  ${question}`,
+    ...options.map((o, i) => `  ${i === st.cursor ? '❯' : ' '} ${i + 1}. ${o}`), `    ${options.length + 1}. Type something else`, '',
+    multi ? '  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel' : '  ↑/↓ to navigate · enter to select · esc to cancel'].join('\n') : [multi ? '← ☐ A  ☐ B  ✔ Submit →' : ` ☐ ${title}`, '', `│ ${question}`, '',
     ...options.map((o, i) => `${i === st.cursor ? '❯' : ' '} ${i + 1}. ${o}`), `  ${options.length + 1}. Type something.`, '', 'Enter to select · ↑/↓ to navigate'].join('\n');
   return { st, deps: {
     read: async () => screen(),
@@ -30,6 +32,16 @@ test('answerGate moves one key at a time, then presses Enter on the chosen optio
   const up = fakePane({ cursor: 2 });
   assert.equal((await answerGate(expect, 0, up.deps)).ok, true);
   assert.deepEqual(up.st.keys, ['up', 'up', 'enter']);
+});
+
+test('answerGate moves and selects on the 2.1.348 screen, and refuses its multi-question dialog', async () => {
+  const { st, deps } = fakePane({ v2: true });
+  assert.deepEqual(await answerGate(expect, 2, deps), { ok: true, chose: 'Abort' });
+  assert.deepEqual(st.keys, ['down', 'down', 'enter']);
+  const multi = fakePane({ v2: true, multi: true });
+  const r = await answerGate(expect, 1, multi.deps);
+  assert.equal(r.ok, false); assert.match(r.reason, /several questions/);
+  assert.deepEqual(multi.st.keys, []);
 });
 
 test('answerGate sends nothing unless the pane shows exactly the displayed plan gate', async () => {

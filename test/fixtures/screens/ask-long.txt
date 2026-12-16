@@ -1,0 +1,18 @@
+
+❯ Draft the ACME-1 plan
+
+  Planning the widget refactor.
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Plan gate
+
+  │ Approve the plan for ACME-2? It refactors the widget loader so that every widget reads its settings from one
+  │ place, drops the old cache layer that nobody uses any more, and adds tests for the three loaders that have none
+  │ today. Reply Approve to start.
+  ❯ 1. Approve (Recommended)
+       Start implementing exactly as the plan says, with no changes to scope or order of the tasks listed
+    2. Revise
+       Change the plan first
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

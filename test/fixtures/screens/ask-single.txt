@@ -1,0 +1,18 @@
+
+❯ Draft the ACME-1 plan
+
+  Planning the widget refactor.
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Plan gate
+
+  Approve the plan for ACME-1 (widget refactor)?
+  ❯ 1. Approve
+       Start implementing as planned
+    2. Revise
+       Change the plan first
+    3. Abort
+       Stop here
+    4. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

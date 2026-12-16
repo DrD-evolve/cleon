@@ -11,11 +11,11 @@ terminal? Today `parseDialog` in `lib/attention.mjs` reads the pane's screen tex
 
 On the Claude Code version observed (2.1.348) the AskUserQuestion dialog's footer reads
 "↑/↓ to navigate · enter to select · esc to cancel" (lowercase), its header line is "Ask · <header>", and a
-"Type something else" option follows the real ones. `parseDialog` keys on a capitalised "Enter to select" and
-returned null on the live screen. The scrape is already blind to dialog contents on this version. The question
-block has no `│` border and the header is not a `☐` line either. `lib/gate.mjs` reads the pane through `parseDialog`
-too, so on this version the board shows no plan-gate options and its Answer button cannot work ("no question is
-open"). That is not fixed here.
+"Type something else" option follows the real ones. The question has no `│` border unless it wraps, and the
+header is not a `☐` line. `parseDialog` first keyed on a capitalised "Enter to select" and returned null on this
+screen, so the board showed no plan-gate options and Answer could not work. It now reads this screen (lowercase
+footer, "Ask · <header>" title, plain or `│` question) as well as the older one, and `lib/gate.mjs` follows
+because it reads the pane through `parseDialog`.
 
 ## Method
 

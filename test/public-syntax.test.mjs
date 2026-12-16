@@ -68,19 +68,37 @@ const expected = {
   'view.html': { classic: 1, module: 1 },
 };
 
-function inlineBlocks(name) {
-  const html = readFileSync(publicDir + name, 'utf8');
+// Tag names are case-insensitive and an end tag may carry whitespace (`</script >`), as in the
+// browser. Attribute names are anchored to whitespace so data-src= / data-type= do not count, and
+// the type value is trimmed, as the browser trims it.
+function extractBlocks(html) {
   const blocks = [];
-  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+  for (const m of html.matchAll(/<script(?=[\s/>])([^>]*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)) {
     const attrs = m[1];
-    if (/\bsrc\s*=/.test(attrs)) continue;
-    const type = (/\btype\s*=\s*["']?([^"'\s>]*)/.exec(attrs)?.[1] ?? '').toLowerCase();
+    if (/(?:^|\s)src\s*=/i.test(attrs)) continue;
+    const t = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(attrs);
+    const type = (t ? (t[1] ?? t[2] ?? t[3]) : '').trim().toLowerCase();
     const bodyStart = m.index + m[0].indexOf('>') + 1;
     const line = html.slice(0, bodyStart).split('\n').length;
     blocks.push({ type, kind: type === 'module' ? 'module' : 'classic', src: m[2], line });
   }
   return blocks;
 }
+
+const inlineBlocks = (name) => extractBlocks(readFileSync(publicDir + name, 'utf8'));
+
+// The extraction must find every block the browser would run, or a new one goes unchecked.
+test('inline extraction finds blocks the way the browser does', () => {
+  const kinds = (html) => extractBlocks(html).map((b) => `${b.kind}:${b.src}`);
+  assert.deepEqual(kinds('<SCRIPT>a</SCRIPT>'), ['classic:a']);
+  assert.deepEqual(kinds('<script>a</script >\n<script>b</script>'), ['classic:a', 'classic:b']);
+  assert.deepEqual(kinds('<script data-src="x">a</script>'), ['classic:a']);
+  assert.deepEqual(kinds('<script data-type="module">a</script>'), ['classic:a']);
+  assert.deepEqual(kinds('<script type=" Module ">a</script>'), ['module:a']);
+  assert.deepEqual(kinds("<script defer type='module'>a</script>"), ['module:a']);
+  assert.deepEqual(kinds('<script type=module>a</script>'), ['module:a']);
+  assert.deepEqual(kinds('<script src="/x.js"></script><scripts>a</scripts>'), []);
+});
 
 test('public/ pages list holds every page', () => {
   for (const entry of ['index.html', 'project.html', 'view.html']) assert.ok(pages.includes(entry), entry);

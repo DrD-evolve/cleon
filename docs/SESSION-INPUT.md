@@ -12,7 +12,10 @@ terminal? Today `parseDialog` in `lib/attention.mjs` reads the pane's screen tex
 On the Claude Code version observed (2.1.348) the AskUserQuestion dialog's footer reads
 "↑/↓ to navigate · enter to select · esc to cancel" (lowercase), its header line is "Ask · <header>", and a
 "Type something else" option follows the real ones. `parseDialog` keys on a capitalised "Enter to select" and
-returned null on the live screen. The scrape is already blind to dialog contents on this version.
+returned null on the live screen. The scrape is already blind to dialog contents on this version. The question
+block has no `│` border and the header is not a `☐` line either. `lib/gate.mjs` reads the pane through `parseDialog`
+too, so on this version the board shows no plan-gate options and its Answer button cannot work ("no question is
+open"). That is not fixed here.
 
 ## Method
 
@@ -65,7 +68,15 @@ spool is metadata-only: a record is built field by field and the payload is neve
   background and `timeout 3` reaps a hang.
 - Bash startup on Windows costs 0.3 to 0.8 s per process and each `$(...)` fork as much again. That is why the
   hook has no command substitution and writes in the background.
-- Exclusion: in run 3 a session in an `MC_EXCLUDE` folder wrote nothing while its neighbour did.
+- Exclusion: in run 3 a session in an `MC_EXCLUDE` folder wrote nothing while its neighbour did. That session had
+  `MC_EXCLUDE` in its own environment. In a real install it would not: the pattern lives in Cleon's `.env`, which no
+  Claude session loads, and a review run with the variable only there wrote the question of a session in an excluded
+  folder. So Cleon now writes the pattern to `<spool>/.exclude` at start when `MC_SPOOL=1` (empty when unset). The
+  hook tests both that file and its own `MC_EXCLUDE`, and records nothing while neither exists.
+- Payload size: bash's `read` takes a pipe a byte at a time (about 8 ms per KB, so a 100 KB prompt or final message
+  held the hook about 1 s), so the hook hands stdin straight to the background node. A payload over 64 KB (a pipe's
+  buffer) can then be cut off once the hook exits: node records or deletes nothing for that call. Strings and lists in
+  a record are capped (4 questions, 10 options, 4000 characters a question).
 
 ## The prototype
 
@@ -73,7 +84,8 @@ In the repo: `hooks/cleon-spool.sh` and `hooks/cleon-spool.cjs` (the hook), `lib
 and `listAttention`'s preference for a spool record over the pane scrape. `MC_SPOOL=1` turns the reading on and
 `MC_SPOOL_DIR` moves the folder (default `~/.cleon/spool`). Off by default.
 
-To try it, put this in a scratch settings file and pass it with `claude --settings`:
+To try it, run Cleon once with `MC_SPOOL=1` (it writes `<spool>/.exclude`; until then the hook records nothing), then
+put this in a scratch settings file and pass it with `claude --settings`. `<repo>` is an absolute path, with `/` or `\`:
 
 ```json
 {
@@ -88,8 +100,12 @@ To try it, put this in a scratch settings file and pass it with `claude --settin
 
 It is not installed anywhere, and installing it is the owner's decision.
 
-Known limits: only the first question is shown; a record lands shortly after the dialog does; PostToolUse and a
-background PreToolUse write could race only if a dialog is answered within about 0.5 s.
+Known limits: only the first question is shown; a record lands shortly after the dialog does. PostToolUse and the
+background PreToolUse write can land in either order when a dialog is answered within about 0.5 s; PostToolUse leaves
+a `.<tool_use_id>.done` tombstone that the late write removes along with its record. A dialog cancelled with Esc may
+fire no PostToolUse (not observed): its record then stays until the next prompt or Stop. Records of a session that
+died with a dialog open stay in the folder (Cleon shows live sessions only). A plan gate read from the spool shows
+its options, but Answer still checks the pane through `parseDialog`, so it fails safely until that is fixed.
 
 ## C. Agent SDK host
 
@@ -117,7 +133,8 @@ the fallback where no hook is installed.
 - It costs nothing when Cleon is down and fails safe when the spool is unwritable.
 - It is metadata-only by construction.
 
-Conditions before turning it on: the owner's answer to open question 2; then a follow-up for permission prompts,
-which needs a real one observed (Notification alone cannot tell them from questions).
+Conditions before turning it on: the owner's answer to open question 2; Cleon running with `MC_SPOOL=1` on the same
+machine and spool folder, so the exclusion file exists (without it the hook records nothing, by design); then a
+follow-up for permission prompts, which needs a real one observed (Notification alone cannot tell them from questions).
 
 Rejected: keep scraping (already broken), and the SDK host (see C).

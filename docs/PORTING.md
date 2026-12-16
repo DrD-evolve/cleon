@@ -345,8 +345,10 @@ metadata-only record of an open AskUserQuestion dialog to `MC_SPOOL_DIR` (defaul
 
 - **Needs:** `bash` and `node` on the hook's `PATH`. Cleon does not install the hook; you add it to a Claude Code
   settings file yourself (the snippet is in the note).
-- **Path:** `~/.cleon/spool` is new; `MC_SPOOL_DIR` moves it. Both Cleon and the hook read `MC_SPOOL_DIR`, and the
-  hook also reads `MC_EXCLUDE`, so set them where Claude Code runs too.
+- **Path:** `~/.cleon/spool` is new; `MC_SPOOL_DIR` (an absolute path) moves it, and both Cleon and the hook read it,
+  so set it where Claude Code runs too. At start, with `MC_SPOOL=1`, Cleon writes `MC_EXCLUDE` to `<spool>/.exclude`
+  for the hook, because sessions never load Cleon's `.env`; with no such file and no `MC_EXCLUDE` of its own, the hook
+  records nothing.
 
 ## CI
 
@@ -554,3 +556,4 @@ app. Nothing here needs a new environment variable, data source or dependency.
 | Say: a line ending in a backslash is refused; `test/say.test.mjs` reads the installed plugin's `merge-auth.sh` under `~/.claude/plugins/cache` to catch a changed merge matcher (skipped when none is installed). No new route, environment variable or CLI dependency | 2026-12-15 |
 | Say: an audit write that fails after herdr has sent answers sent, with a warning on the tile (`warning` in the reply), instead of a 500 that read as not sent. No new route, file or environment variable | 2026-12-15 |
 | Question spool spike (`docs/SESSION-INPUT.md`): `hooks/cleon-spool.sh` + `.cjs` write metadata-only AskUserQuestion records to `MC_SPOOL_DIR` (default `~/.cleon/spool`); `listAttention` prefers them over the pane scrape when `MC_SPOOL=1` (off by default). New environment variables `MC_SPOOL`, `MC_SPOOL_DIR`; new path `~/.cleon/spool`; the hook needs bash and node; not installed anywhere | 2026-12-15 |
+| Question spool: Cleon writes `MC_EXCLUDE` to `<spool>/.exclude` at start when `MC_SPOOL=1` (new file), and the hook records nothing without it or its own `MC_EXCLUDE`; `MC_SPOOL_DIR` must be absolute; the hook takes a backslash script path and no longer falls back to the session folder | 2026-12-15 |

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fromRecord, readSpool } from '../lib/spool.mjs';
+import { fromRecord, readSpool, writeExclude } from '../lib/spool.mjs';
 
 const rec = (over = {}) => ({ event: 'PreToolUse', sessionId: 'acme-1', tool: 'AskUserQuestion', at: 1, questions: [
   { header: 'Pick', question: 'Which ACME plan?', multiSelect: false, options: [{ label: 'A', description: 'first' }, { label: 'B', description: '' }] }], ...over });
@@ -42,4 +42,14 @@ test('readSpool reads each record by session id and skips bad files', async () =
 
 test('readSpool: a missing folder is an empty map', async () => {
   assert.equal((await readSpool(join(tmpdir(), 'cleon-no-such-spool-dir'))).size, 0);
+});
+
+test('writeExclude hands the hook the pattern as <spool>/.exclude, empty when unset, and readSpool skips it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cleon-spool-excl-'));
+  await writeExclude(dir, 'secret[-_ ]?project');
+  assert.equal(readFileSync(join(dir, '.exclude'), 'utf8'), 'secret[-_ ]?project');
+  await writeExclude(dir, null);
+  assert.equal(readFileSync(join(dir, '.exclude'), 'utf8'), '');
+  assert.equal((await readSpool(dir)).size, 0);
+  rmSync(dir, { recursive: true });
 });

@@ -169,7 +169,7 @@ test('project open applies the same refusals, and only opens a folder the projec
   assert.equal((await post({ origin }, '{"path":"C:/Windows","app":"bash"}')).status, 404);
 });
 
-test('endpoints asked at once share one herdr read (the page asks five of them every poll)', async t => {
+test('endpoints asked at once share one herdr read (the Flows poll\'s four, plus a second window\'s /api/herdr)', async t => {
   // PATH is an empty folder: the real herdr is never started. The test is about the routes sharing one read, not herdr's speed.
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { spawnSync } = await import('node:child_process');
@@ -188,7 +188,8 @@ test('endpoints asked at once share one herdr read (the page asks five of them e
     const { forgetHerdr, readSessionsWith } = await import('../server.mjs');
     forgetHerdr();
     // A sessions read slower than the 2 s herdr cache: a route that waits for it before asking for herdr starts a second herdr read.
-    readSessionsWith(async () => { await new Promise(r => setTimeout(r, 2500)); return []; });
+    // The cache counts from when the first herdr read ends, so 3.5 s leaves that read 1.5 s to fail on a slow machine.
+    readSessionsWith(async () => { await new Promise(r => setTimeout(r, 3500)); return []; });
     const from = recorder.rev;
     const rs = await Promise.all(['/api/herdr', '/api/herdr', '/api/attention', '/api/workers', '/api/orchestrators'].map(p => fetch(`${base}${p}`)));
     assert.ok(rs.every(r => r.ok));

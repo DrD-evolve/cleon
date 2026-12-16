@@ -442,7 +442,8 @@ const stepModels = cached(async () => {
   return out;
 }, 10_000);
 async function workers() {
-  const w = await listWorkers((await runsShared()).runs, await herdrShared(), await sessionsShared());
+  const [{ runs }, snap, sessions] = await Promise.all([runsShared(), herdrShared(), sessionsShared()]);
+  const w = await listWorkers(runs, snap, sessions);
   await withProgress([], w);
   return w;
 }
@@ -715,7 +716,10 @@ const routes = {
   '/api/groom': () => groomPayload(), // and this
   '/api/exec': () => execPayload(), // Usage and Process inside include peers, as their panels do
   '/api/orchestrators': async () => mergeOrchestrators(await orchestrators(), fromPeers('/api/orchestrators')), // + peers
-  '/api/attention': async () => mergeList(await listAttention(await sessionsShared(), await herdrShared()), fromPeers('/api/attention')), // + peers
+  '/api/attention': async () => {
+    const [sessions, snap] = await Promise.all([sessionsShared(), herdrShared()]);
+    return mergeList(await listAttention(sessions, snap), fromPeers('/api/attention')); // + peers
+  },
   '/api/workers': async () => mergeWorkers(await workers(), fromPeers('/api/workers')), // + peers
   '/api/session-activity': async () => mergeActivity(await sessionActivity(), fromPeers('/api/session-activity')), // + peers
   '/api/boot': async () => ({ boot: BOOT }),

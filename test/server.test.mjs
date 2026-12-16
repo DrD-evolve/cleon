@@ -169,11 +169,28 @@ test('project open applies the same refusals, and only opens a folder the projec
   assert.equal((await post({ origin }, '{"path":"C:/Windows","app":"bash"}')).status, 404);
 });
 
-test('endpoints asked at once share one herdr read (the page asks four of them every poll)', async () => {
+test('endpoints asked at once share one herdr read (the page asks four of them every poll)', async t => {
+  // PATH is an empty folder: the real herdr is never started. The test is about the routes sharing one read, not herdr's speed.
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { spawnSync } = await import('node:child_process');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
   const { recorder } = await import('../lib/activity.mjs');
-  const from = recorder.rev;
-  const rs = await Promise.all(['/api/herdr', '/api/herdr', '/api/attention', '/api/workers'].map(p => fetch(`${base}${p}`)));
-  assert.ok(rs.every(r => r.ok));
-  const lists = recorder.since(from).filter(e => e.kind === 'program' && e.what.startsWith('herdr session list'));
-  assert.ok(lists.length <= 1, `${lists.length} herdr session lists`);
+  const dir = await mkdtemp(join(tmpdir(), 'cleon-no-herdr-'));
+  const path = process.env.PATH;
+  process.env.PATH = dir;
+  try {
+    if (spawnSync('herdr', ['--version'], { windowsHide: true }).error?.code !== 'ENOENT') {
+      process.env.PATH = path;
+      return t.skip('herdr is reachable from this test env');
+    }
+    const from = recorder.rev;
+    const rs = await Promise.all(['/api/herdr', '/api/herdr', '/api/attention', '/api/workers'].map(p => fetch(`${base}${p}`)));
+    assert.ok(rs.every(r => r.ok));
+    const lists = recorder.since(from).filter(e => e.kind === 'program' && e.what.startsWith('herdr session list'));
+    assert.ok(lists.length <= 1, `${lists.length} herdr session lists`);
+  } finally {
+    process.env.PATH = path;
+    await rm(dir, { recursive: true, force: true });
+  }
 });

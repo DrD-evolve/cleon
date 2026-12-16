@@ -71,7 +71,9 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 // a pid check per session, the repo scan two git processes per repo. Actions read their own fresh copy.
 const herdrShared = cached(() => herdrSnapshot(), 2000);
 export const forgetHerdr = () => herdrShared.invalidate(); // tests: the next herdr read starts afresh
-const sessionsShared = cached(() => listSessions(), 1000);
+let readSessions = listSessions;
+export const readSessionsWith = fn => { readSessions = fn ?? listSessions; sessionsShared.invalidate(); }; // tests: a stand-in sessions read (none: the real one)
+const sessionsShared = cached(() => readSessions(), 1000);
 // The run folders: one poll reads them from several routes. A route that changes a run reads its own fresh copy
 // (listRuns()) and calls runsShared.invalidate() after, so the next poll shows the result.
 const runsShared = cached(() => listRuns(), 2000);

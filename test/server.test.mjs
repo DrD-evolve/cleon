@@ -169,7 +169,7 @@ test('project open applies the same refusals, and only opens a folder the projec
   assert.equal((await post({ origin }, '{"path":"C:/Windows","app":"bash"}')).status, 404);
 });
 
-test('endpoints asked at once share one herdr read (the page asks four of them every poll)', async t => {
+test('endpoints asked at once share one herdr read (the page asks five of them every poll)', async t => {
   // PATH is an empty folder: the real herdr is never started. The test is about the routes sharing one read, not herdr's speed.
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { spawnSync } = await import('node:child_process');
@@ -185,14 +185,17 @@ test('endpoints asked at once share one herdr read (the page asks four of them e
       return t.skip('herdr is reachable from this test env');
     }
     // An earlier test may have left a herdr read cached or running: start cold, so the burst must make exactly one.
-    const { forgetHerdr } = await import('../server.mjs');
+    const { forgetHerdr, readSessionsWith } = await import('../server.mjs');
     forgetHerdr();
+    // A sessions read slower than the 2 s herdr cache: a route that waits for it before asking for herdr starts a second herdr read.
+    readSessionsWith(async () => { await new Promise(r => setTimeout(r, 2500)); return []; });
     const from = recorder.rev;
-    const rs = await Promise.all(['/api/herdr', '/api/herdr', '/api/attention', '/api/workers'].map(p => fetch(`${base}${p}`)));
+    const rs = await Promise.all(['/api/herdr', '/api/herdr', '/api/attention', '/api/workers', '/api/orchestrators'].map(p => fetch(`${base}${p}`)));
     assert.ok(rs.every(r => r.ok));
     const lists = recorder.since(from).filter(e => e.kind === 'program' && e.what.startsWith('herdr session list'));
     assert.equal(lists.length, 1, `${lists.length} herdr session lists`);
   } finally {
+    (await import('../server.mjs')).readSessionsWith();
     process.env.PATH = path;
     await rm(dir, { recursive: true, force: true });
   }

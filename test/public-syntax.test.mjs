@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -32,3 +35,84 @@ for (const name of files) {
     assert.equal(r.status, 0, r.stderr);
   });
 }
+
+// Inline <script> blocks in the pages are parsed too: a syntax error there blanks the whole page.
+// Classic blocks compile as a sloppy Script (nothing runs); module blocks go through
+// `node --check` as .mjs, so each is parsed in the mode the browser uses.
+function checkClassic(src, filename, lineOffset = 0) {
+  new vm.Script(src, { filename, lineOffset });
+}
+
+function checkModule(src, filename, line = 1) {
+  const dir = mkdtempSync(join(tmpdir(), 'inline-module-'));
+  try {
+    const file = join(dir, 'block.mjs');
+    // Pad with newlines so a reported error line is the line in the page.
+    writeFileSync(file, '\n'.repeat(line - 1) + src);
+    const r = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `${filename}\n${r.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const pages = readdirSync(publicDir, { withFileTypes: true })
+  .filter((e) => e.isFile() && /\.html$/.test(e.name))
+  .map((e) => e.name)
+  .sort();
+
+// Exact counts keep the extraction from passing vacuously; a new page must be added here.
+const expected = {
+  'index.html': { classic: 1, module: 0 },
+  'project.html': { classic: 1, module: 0 },
+  'view.html': { classic: 1, module: 1 },
+};
+
+function inlineBlocks(name) {
+  const html = readFileSync(publicDir + name, 'utf8');
+  const blocks = [];
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+    const attrs = m[1];
+    if (/\bsrc\s*=/.test(attrs)) continue;
+    const type = (/\btype\s*=\s*["']?([^"'\s>]*)/.exec(attrs)?.[1] ?? '').toLowerCase();
+    const bodyStart = m.index + m[0].indexOf('>') + 1;
+    const line = html.slice(0, bodyStart).split('\n').length;
+    blocks.push({ type, kind: type === 'module' ? 'module' : 'classic', src: m[2], line });
+  }
+  return blocks;
+}
+
+test('public/ pages list holds every page', () => {
+  for (const entry of ['index.html', 'project.html', 'view.html']) assert.ok(pages.includes(entry), entry);
+});
+
+for (const name of pages) {
+  const blocks = inlineBlocks(name);
+
+  test(`public/${name} inline script types and counts are as expected`, () => {
+    assert.ok(expected[name], `${name} has no entry in the expected-count table`);
+    // Any type other than module / classic JS is a failure, never a silent skip.
+    for (const b of blocks) {
+      assert.ok(['module', '', 'text/javascript'].includes(b.type), `unknown script type "${b.type}" at line ${b.line}`);
+    }
+    const count = (kind) => blocks.filter((b) => b.kind === kind).length;
+    assert.deepEqual({ classic: count('classic'), module: count('module') }, expected[name]);
+  });
+
+  for (const b of blocks) {
+    const label = b.kind === 'module' ? '<script type="module">' : '<script>';
+    test(`public/${name} inline ${label} at line ${b.line} parses`, () => {
+      if (b.kind === 'module') checkModule(b.src, `public/${name}`, b.line);
+      else checkClassic(b.src, `public/${name}`, b.line - 1);
+    });
+  }
+}
+
+// The checkers must tell the two modes apart, or a green run proves nothing.
+test('inline checkers distinguish classic from module mode', () => {
+  assert.throws(() => checkClassic('await 1;', 'self'));
+  assert.throws(() => checkClassic("import x from '/a.mjs';", 'self'));
+  checkClassic('with ({}) {}', 'self');
+  assert.throws(() => checkModule('with ({}) {}', 'self'));
+  checkModule("import x from '/a.mjs';\nawait x;", 'self');
+});

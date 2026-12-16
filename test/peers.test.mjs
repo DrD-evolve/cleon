@@ -152,12 +152,12 @@ test("an action goes with the peer's own guards and nothing else", async () => {
   const seen = [];
   const fetch = async (url, init) => { seen.push({ url, init }); return { ok: true, status: 200, json: async () => ({ ok: true }) }; };
   const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch });
-  const r = await p.post('/api/merge/approve', { ticket: 'ACME-2', choice: 1 });
+  const r = await p.post('/api/merge/approve', { ticket: 'ACME-2' });
   assert.deepEqual(r, { status: 200, body: { ok: true } });
   assert.equal(seen[0].url, 'http://127.0.0.1:4319/api/merge/approve');
   assert.equal(seen[0].init.method, 'POST');
   assert.deepEqual(seen[0].init.headers, { 'content-type': 'application/json', origin: 'http://127.0.0.1:4319' });
-  assert.equal(seen[0].init.body, '{"ticket":"ACME-2","choice":1}');
+  assert.equal(seen[0].init.body, '{"ticket":"ACME-2"}');
   // Unreachable: a clear refusal, not a throw.
   const down = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch: async () => { throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); } });
   const d = await down.post('/api/merge/approve', { ticket: 'ACME-2' });

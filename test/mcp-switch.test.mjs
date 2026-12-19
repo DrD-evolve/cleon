@@ -280,3 +280,12 @@ test('a rename refused every time says nothing was written, leaves the file as i
     assert.deepEqual(readdirSync(t.home).filter(n => n.endsWith('.tmp')), []);
   }
 });
+
+test('a config file that is a link is refused, not replaced by a plain file', async () => {
+  const t = setup(), before = t.cj();
+  const lstat = async f => (f === t.cjFile ? { isSymbolicLink: () => true } : (await import('node:fs/promises')).lstat(f));
+  const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false }, { lstat });
+  assert.deepEqual([r.ok, r.status], [false, 422]);
+  assert.match(r.reason, /link; nothing written/);
+  assert.equal(t.cj(), before);
+});

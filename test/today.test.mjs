@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
-import { workItems, opportunities, buildCandidates, inFocus, hiddenBy } from '../lib/today.mjs';
+import { workItems, opportunities, buildCandidates, inFocus, hiddenBy, unexcluded } from '../lib/today.mjs';
+import { excludesPath } from '../lib/config.mjs';
 import { readFacts, parseDetail } from '../lib/today-read.mjs';
 import { linearIssues } from '../lib/linear.mjs';
 import { localDate } from '../lib/scan.mjs';
@@ -377,4 +378,13 @@ test('limits: a PR is never offered or hidden as a Linear state, even when a Lin
   assert.deepEqual(c.items.map(i => i.ref), ['web#1'], 'the Linear issue in Open is out; the PR stays');
   assert.deepEqual(c.hidden.reasons, { project: 0, state: 1, age: 0 });
   assert.deepEqual(limited([], {}, { scm }).availableStates, [], 'a PR adds no state to the picker');
+});
+
+test('a category-level pattern hides a path under the category but not a Linear issue or PR, which carry only a name', () => {
+  const cat = /[\\/]clients[\\/]/i;
+  assert.equal(excludesPath('C:/dev/clients/acme-app/notes.md', cat), true);
+  const issue = { id: 'i1', title: 'Fix login', project: { name: 'acme-app' } }, pr = { title: 'Fix', repository: { name: 'acme-app', nameWithOwner: 'acme/acme-app' } };
+  const r = unexcluded({ linear: [issue], reviews: [pr], myPrs: [pr] }, cat);
+  assert.deepEqual([r.linear.length, r.reviews.length, r.myPrs.length], [1, 1, 1], 'documented: the name is not a path');
+  assert.equal(unexcluded({ linear: [issue], reviews: [pr], myPrs: [] }, /acme-app/i).linear.length, 0, 'naming the project hides it');
 });

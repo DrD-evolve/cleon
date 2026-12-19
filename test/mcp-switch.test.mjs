@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, rmdirSync } from 'node:fs';
-import { readFile, stat, rename } from 'node:fs/promises';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, rmdirSync, utimesSync } from 'node:fs';
+import { readFile, stat, rename, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import { switchMcp, withRemembered, applyRemembered } from '../lib/mcp-switch.mjs';
@@ -237,8 +237,10 @@ test('a ~/.claude.json switch waits while Claude holds its lock, then lands on t
   const t = setup(), lock = t.cjFile + '.lock';
   mkdirSync(lock);
   const before = t.cj();
-  const p = t.sw({ kind: 'server', id: 'global:acme_global', on: false });
+  let read = 0;
+  const p = t.sw({ kind: 'server', id: 'global:acme_global', on: false }, { lstat: f => (read++, lstat(f)) });
   await sleep(150);
+  assert.equal(read, 0, 'the file is not looked at while the lock is held');
   assert.equal(t.cj(), before, 'nothing written while the lock is held');
   claudeSaves(t.cjFile);
   rmdirSync(lock);
@@ -276,6 +278,27 @@ test('a lock that stays held is waited on, then refused with 409 and nothing wri
   assert.match(r.reason, /nothing written/);
   assert.equal(t.cj(), before);
   assert.equal(existsSync(lock), true, 'another process\'s lock is left alone');
+  rmdirSync(lock);
+});
+
+test('a lock Claude took over as stale and made again is not removed by the switch', async () => {
+  const t = setup(), lock = t.cjFile + '.lock';
+  const fs = { rename: async (a, b) => { rmdirSync(lock); await sleep(20); mkdirSync(lock); return rename(a, b); } };
+  const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false }, fs);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(existsSync(lock), true, 'the other writer\'s lock is left alone');
+  rmdirSync(lock);
+});
+
+test('a lock left behind long ago is named in the refusal, and still not broken', async () => {
+  const t = setup(), lock = t.cjFile + '.lock';
+  mkdirSync(lock);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false }, { lockWait: 100 });
+  assert.deepEqual([r.ok, r.status], [false, 409]);
+  assert.match(r.reason, /left behind/);
+  assert.equal(existsSync(lock), true);
   rmdirSync(lock);
 });
 

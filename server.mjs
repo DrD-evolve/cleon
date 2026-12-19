@@ -26,6 +26,7 @@ import adapter from './lib/adapters/index.mjs';
 import { PEERS_SRC, HEADLESS, HERDR_SESSION, PROJECT_LIST } from './lib/config.mjs';
 import { parsePeers, peerSource, ref, mergeList, mergeOrchestrators, mergeActivity, mergeWorkers, mergeStepModels, mergeHerdr, peerRuns, peerReviewOnly, peerSamples, peerCounts } from './lib/peers.mjs';
 import { readInventory } from './lib/mcp-inventory.mjs';
+import { switchMcp, applyRemembered } from './lib/mcp-switch.mjs';
 import { buildIndex, stillIndexed, redactor, fileId } from './lib/knowledge.mjs';
 import { buildText, search } from './lib/search.mjs';
 import { matcher, MAX_FAILS } from './lib/belt-match.mjs';
@@ -699,11 +700,13 @@ const routes = {
   '/api/knowledge': async q => ({ root: ROOT, tree: (await getIndex(q.get('refresh') === '1')).tree }),
   // Which MCP servers and plugins each project sees and whether they are on: names, source and state only (lib/mcp-inventory.mjs),
   // read from this machine's home and each listed project. Not forwarded to peers.
-  '/api/mcp': async () => readInventory({ home: homedir(), exclude: EXCLUDE,
-    projects: ((await getIndex()).tree.children ?? []).flatMap(c => (c.children ?? []).map(p => ({ key: `${p.category}/${p.name}`, path: p.path }))) }),
+  '/api/mcp': async () => applyRemembered(await readInventory({ home: homedir(), exclude: EXCLUDE, projects: await mcpProjects() }), homedir()),
   // Names and text of the current index (waiting for its text to be read, the first time). Snippets are plain text.
   '/api/knowledge/search': async q => search(await (await getIndex()).text, q.get('q')),
 };
+
+// The listed projects as /api/mcp keys them: `category/name`, with the path the index holds (never one a request names).
+const mcpProjects = async () => ((await getIndex()).tree.children ?? []).flatMap(c => (c.children ?? []).map(p => ({ key: `${p.category}/${p.name}`, path: p.path })));
 
 // The exit code that asks scripts/launch.sh (which sets MC_SUPERVISED) to start the server again.
 export const RESTART_CODE = 75;
@@ -788,6 +791,16 @@ async function handle(req, res) {
       return json(res, { id, name: redactor(f.index.hidden, f.index.shown)(basename(f.path)), ext: extname(f.path).slice(1).toLowerCase(), size: st.size, mtime: Math.round(st.mtimeMs),
         item: at?.item.id ?? null, title: at?.item.name ?? null, project: at?.project ?? null, group: at?.group ?? null, versions: at?.item.versions ?? null,
         ...(at?.item.orbits ? { orbits: at.item.orbits } : {}) });
+    }
+    // Turns one MCP server or plugin on or off for one listed project (lib/mcp-switch.mjs). The project is a key of /api/mcp, never a path.
+    if (url.pathname === '/api/mcp/switch') {
+      const body = await actionBody(req, res, 4096);
+      if (!body) return;
+      const project = typeof body.project === 'string' && (await mcpProjects()).find(p => p.key === body.project);
+      if (!project) return json(res, { ok: false, reason: 'Not a listed project' }, 404);
+      if (excludesFolder(project.path, EXCLUDE)) return json(res, { ok: false, reason: 'excluded' }, 403);
+      const r = await switchMcp({ home: homedir(), exclude: EXCLUDE, project, kind: body.kind, id: body.id, on: body.on });
+      return json(res, r.ok ? r : { ok: false, reason: r.reason }, r.ok ? 200 : r.status);
     }
     if (url.pathname === '/api/herdr/focus') {
       const body = await actionBody(req, res);

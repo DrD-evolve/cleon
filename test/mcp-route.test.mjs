@@ -21,6 +21,12 @@ const plug = join(tmp, '.claude', 'plugins', 'cache', 'acme-plug');
 put(join(plug, 'skills', 'acme-skill', 'SKILL.md'), `token ${TOKEN}`);
 put(join(plug, 'agents', 'acme-agent.md'), 'x');
 put(join(tmp, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'acme-plug@acme-market': [{ scope: 'user', installPath: plug, version: '1.0.0' }] } });
+// Session transcripts under the scratch home: one offering tools, one from an excluded folder (cwd and file path), which must contribute nothing.
+const rec = (at, cwd, names, desc = {}) => `${JSON.stringify({ type: 'attachment', timestamp: at, cwd, attachment: { type: 'deferred_tools_delta', addedNames: names,
+  surfacedDefinitions: Object.entries(desc).map(([name, description]) => ({ name, definition: { name, description, input_schema: { secret: TOKEN } } })) } })}\n`;
+put(join(tmp, '.claude', 'projects', 'acme-app', 'x.jsonl'), rec('2026-12-03T10:00:00.000Z', proj, ['mcp__acme_global__get_thing', 'mcp__acme_global__create_thing', 'mcp__claude_ai_Acme_Docs__read_doc', 'CronCreate'], { mcp__acme_global__get_thing: 'Gets a thing' }));
+put(join(tmp, '.claude', 'projects', 'acme-app', 'y.jsonl'), rec('2026-12-09T10:00:00.000Z', hidden, ['mcp__acme_unasked__leak']));
+put(join(tmp, '.claude', 'projects', 'acme-secret', 'z.jsonl'), rec('2026-12-09T10:00:00.000Z', proj, ['mcp__acme_repo__leak']));
 
 Object.assign(process.env, {
   MC_ROOT: root, MC_CATEGORIES: 'tools', MC_MANAGED_DIR: join(tmp, 'managed'), MC_EXCLUDE: 'acme-secret', USERPROFILE: tmp, HOME: tmp,
@@ -50,4 +56,14 @@ test('no token, command, argument or url reaches the response, and an excluded p
   for (const s of [TOKEN, CMD, ARG, URL_, 'authorization', 'ACME_TOKEN']) assert.ok(!text.includes(s), s);
   assert.ok(!text.includes('acme-secret') && !text.includes('acme_hidden_server'));
   assert.ok(!('tools/acme-secret' in JSON.parse(text).projects));
+});
+
+test('GET /api/mcp carries each server\'s tools by id, from the newest session that loaded it, and nothing from an excluded folder', async () => {
+  const body = await (await fetch(`${BASE}/api/mcp`)).json();
+  assert.deepEqual(body.tools['global:acme_global'], { at: Date.parse('2026-12-03T10:00:00.000Z'), tools: [{ name: 'get_thing', desc: 'Gets a thing' }, { name: 'create_thing' }] });
+  assert.deepEqual(body.tools['cloud:claude.ai Acme Docs'].tools, [{ name: 'read_doc' }]);
+  assert.equal(body.tools['local:acme_local'], null);
+  assert.equal(body.tools['mcpjson:acme_unasked'], null, 'a record from an excluded cwd is skipped');
+  assert.equal(body.tools['mcpjson:acme_repo'], null, 'a transcript under an excluded path is not read');
+  assert.ok(!JSON.stringify(body).includes('leak'));
 });

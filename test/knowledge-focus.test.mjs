@@ -28,8 +28,8 @@ test('choosing the selected project again returns the map to normal: on the map,
   assert.match(js, /else if \(d\.rel\) \{ const h = km\.lay\.hubs\[km\.byKey\.get\(d\.rel\)\]; if \(h\) kpFly\(h\); \}/);
 });
 
-test('Whole map clears the project and flies home; Escape keeps its step-back order', () => {
-  assert.match(js, /\$\('#km-home'\)\.onclick = \(\) => \{ if \(kp\.sel\) kpClear\(\); kmGoHome\(\); \};/);
+test('Whole map clears the project or chosen server and flies home; Escape keeps its step-back order', () => {
+  assert.match(js, /\$\('#km-home'\)\.onclick = \(\) => \{ if \(kp\.sel \|\| kp\.server\) kpClear\(\); kmGoHome\(\); \};/);
   // Esc: the open preview, then the selection (kpClear), then one fly at a time.
   assert.match(js, /if \(!kpBack\(\)\) kmBack\(\);/);
   const back = fn('kpBack');

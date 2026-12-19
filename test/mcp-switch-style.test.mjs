@@ -17,7 +17,7 @@ test('the switch is not drawn in error or ok colours', () => {
   assert.ok(sw.length > 0);
   for (const [sel, b] of sw) assert.doesNotMatch(b, /--danger|--ok/, sel);
   // the knob's and track's colour comes in through --sw, which a rule elsewhere could set
-  for (const v of all(rules, '--sw')) assert.doesNotMatch(v, /--danger|--ok/, v);
+  for (const v of all(rules, '--sw(?:-off)?')) assert.doesNotMatch(v, /--danger|--ok/, v);
 });
 
 test('the drawn track stays small', () => {

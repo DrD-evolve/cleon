@@ -793,7 +793,7 @@ svg.flowchart.pipped { height: 144px; }
 .kp-mcp .kp-why { font-style: normal; }
 /* The switch: a small outline in the colours of the other controls (off: a button's --line border and the quiet --muted knob; on: the selected view button's accent border and 8% fill; amber for a server not approved yet: its click approves it); the word beside it says which. The button is the hit area, the track (::before) and knob (::after) are drawn inside it, so the row keeps its height. */
 .mcp-sw { position: relative; align-self: center; flex: none; width: 32px; height: 21px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; --sw: var(--muted); }
-.mcp-sw::before { content: ''; position: absolute; box-sizing: border-box; top: 4px; left: 4px; width: 24px; height: 13px; border: 1px solid var(--line); border-radius: 7px; background: transparent; transition: border-color .15s, background .15s; }
+.mcp-sw::before { content: ''; position: absolute; box-sizing: border-box; top: 4px; left: 4px; width: 24px; height: 13px; border: 1px solid var(--sw-off, var(--line)); border-radius: 7px; background: transparent; transition: border-color .15s, background .15s; }
 .mcp-sw::after { content: ''; position: absolute; top: 7px; left: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--sw); transition: transform .15s; }
 .mcp-sw:hover:not([disabled])::before { border-color: var(--accent); }
 .mcp-sw[aria-checked="true"] { --sw: var(--accent); }
@@ -1044,6 +1044,8 @@ header:has(#cmd-list:not([hidden])) { z-index: 45; }
   .ck-beat polyline, .fc-node .ring, .orch-task.bg, .wk-task, .dk-btn.armed, .dk-btn.busy, .dk-batch.busy, .pr-mut,
   .grid-stack-item.ui-draggable-armed, .grid-stack-item > .ui-resizable-handle.ui-resizable-armed) { animation: none; } /* the last two: gridstack's own */
 :root[data-theme="horizon"] .fc-particle { visibility: hidden; }
+/* An off MCP switch's track: --line is too faint on Horizon's panel */
+:root[data-theme="horizon"] .mcp-sw { --sw-off: color-mix(in srgb, var(--muted) 50%, transparent); }
 
 /* Horizon's shape: what a token cannot say. Solid panels, no glow on text, no corner brackets (the --corner token), rounded
    cards and buttons, and the view tabs as pills. */

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { projectInventory, readSources, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
+import { projectInventory, readSources, readInventory, readRepoPlugins, sharedState } from '../lib/mcp-inventory.mjs';
 import { switchMcp } from '../lib/mcp-switch.mjs';
 import { mcpApproveText, mcpSatWhyNot, mcpWhyNot } from '../public/knowledge-panel.mjs';
 import { excludePattern } from '../lib/config.mjs';
@@ -19,7 +19,7 @@ const NONE = /(?!)/, SECRET = 'acme-secret-cmd-7c1';
 const put = (p, o) => { mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, typeof o === 'string' ? o : JSON.stringify(o)); };
 const FULL = 'plugin:demo:alpha';
 
-function setup({ trusted = true, local, shared, manifest = {}, userSettings, market } = {}) {
+function setup({ trusted = true, local, shared, manifest = {}, userSettings, market, marketName = 'acme' } = {}) {
   const dir = join(top, `t${++seq}`), home = join(dir, 'home'), path = join(dir, 'acme-app'), fwd = path.replace(/\\/g, '/');
   put(join(home, '.claude.json'), { projects: { [fwd]: { hasTrustDialogAccepted: trusted } } });
   const plug = join(path, '.claude', 'skills', 'demo');
@@ -31,7 +31,7 @@ function setup({ trusted = true, local, shared, manifest = {}, userSettings, mar
   if (market) {
     const m = join(home, '.claude', 'plugins', 'cache', 'acme-mkt-plug');
     put(join(m, '.mcp.json'), { mcpServers: { beta: { command: 'acme-cmd' } } });
-    put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'acme@mkt': [{ scope: 'project', projectPath: path, installPath: m }] } });
+    put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { [`${marketName}@mkt`]: [{ scope: market === 'other' ? 'local' : 'project', projectPath: market === 'other' ? join(dir, 'elsewhere') : path, installPath: m }] } });
   }
   const project = { key: `tools/acme-app-${seq}`, path };
   const inv = async () => projectInventory(await readSources({ home, project, exclude: NONE }), project);
@@ -137,4 +137,57 @@ test('the approve sentence for a repo plugin server names the plugin; the map ne
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const html = kpMcpHtml({ esc, kp: { open: new Set(['mcp']) }, pal: {}, mcp: { servers: [{ id: `plugin:${FULL}`, ...row }], plugins: [], brings: {}, recorded: true, trusted: true } });
   assert.ok(html.includes(sentence) && html.includes('not approved'));
+});
+
+test('a repo plugin named like a marketplace plugin installed for this folder is not listed (Claude Code does not load it), on or off', async () => {
+  for (const local of [undefined, { enabledPlugins: { 'demo@mkt': false } }]) {
+    const r = await setup({ market: true, marketName: 'demo', local }).inv();
+    assert.deepEqual(r.plugins.map(p => p.id), ['demo@mkt']);
+    assert.ok(!r.servers.some(s => s.approval), JSON.stringify(r.servers));
+  }
+  const elsewhere = await setup({ market: 'other', marketName: 'demo' }).inv();
+  assert.equal(state(elsewhere), 'pending', 'installed only for another folder: the repo plugin loads');
+});
+
+test('two skills folders naming one plugin: only the first, in folder name order, is listed', async () => {
+  const t = setup();
+  const first = join(t.path, '.claude', 'skills', 'aaa');
+  put(join(first, '.claude-plugin', 'plugin.json'), { name: 'demo' });
+  put(join(first, '.mcp.json'), { mcpServers: { gamma: { command: 'x' } } });
+  const r = await t.inv();
+  assert.deepEqual([r.plugins.length, r.servers.map(s => s.name)], [1, ['plugin:demo:gamma']]);
+});
+
+test('no step of a repo plugin path may be a link, and MC_EXCLUDE applies to its files', async () => {
+  const t = setup();
+  const outside = join(top, `outside${seq}`);
+  put(join(outside, 'x.json'), { mcpServers: { leaked: { command: 'x' } } });
+  put(join(outside, 'plug', '.claude-plugin', 'plugin.json'), { name: 'demo' });
+  put(join(outside, 'plug', '.claude-plugin', 'leak.json'), { mcpServers: { leaked2: { command: 'x' } } });
+  // a linked .claude-plugin folder (a junction needs no admin rights on Windows)
+  const cp = join(t.path, '.claude', 'skills', 'demo', '.claude-plugin');
+  rmSync(cp, { recursive: true, force: true });
+  try { symlinkSync(join(outside, 'plug', '.claude-plugin'), cp, 'junction'); } catch { return; }
+  assert.equal((await t.inv()).plugins.length, 0, 'a linked .claude-plugin is not read');
+  rmSync(cp, { recursive: true, force: true });
+  put(join(cp, 'plugin.json'), { name: 'demo' });
+  // a linked .claude/skills folder
+  const t2 = setup(), skills = join(t2.path, '.claude', 'skills');
+  rmSync(skills, { recursive: true, force: true });
+  symlinkSync(join(outside), skills, 'junction');
+  assert.equal((await t2.inv()).plugins.length, 0, 'a linked skills folder is not read');
+  // a linked .mcp.json file (a file link may need rights Windows does not give: then skipped)
+  const mj = join(t.path, '.claude', 'skills', 'demo', '.mcp.json');
+  rmSync(mj);
+  let linked = true;
+  try { symlinkSync(join(outside, 'x.json'), mj, 'file'); } catch { linked = false; }
+  if (linked) assert.ok(!JSON.stringify(await t.inv()).includes('leaked'), 'a linked .mcp.json is not read');
+  // the same refusal where Windows gives no file link: an lstat that calls the plugin's .mcp.json a link
+  const t4 = setup(), real = (await import('node:fs/promises')).lstat;
+  const lstat = async f => { const st = await real(f); return /[\\/]\.mcp\.json$/.test(f) ? Object.assign(Object.create(st), { isSymbolicLink: () => true }) : st; };
+  assert.deepEqual(await readRepoPlugins({ project: t4.project, exclude: NONE }, { lstat }), [{ name: 'demo', servers: [], defaultOn: undefined }]);
+  // MC_EXCLUDE on a file pattern
+  const t3 = setup();
+  const r = projectInventory(await readSources({ home: t3.home, project: t3.project, exclude: excludePattern('.mcp.json') }), t3.project);
+  assert.deepEqual([r.plugins.length, r.servers.length], [1, 0], 'the plugin is listed, its excluded .mcp.json is not read');
 });

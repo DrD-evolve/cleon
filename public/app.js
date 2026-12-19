@@ -10,7 +10,7 @@ import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject,
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
 import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex, kpMcpOf } from '/knowledge-panel.mjs';
-import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpMcpHtml, MCP_SOURCES, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
+import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpMcpHtml, MCP_SOURCES, mcpSwitch, mcpSwitchOf, mcpWhyNot, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -3016,8 +3016,8 @@ function kmDrawTags(sub, avoid) {
 }
 // The MCP orbit: every server any project sees as a small diamond round a ring past the frame (faint), and, for the
 // project forward, a line from its hub to each of its servers there (solid green on, dashed red off, dashed amber not
-// approved) and the same servers as diamonds round its hub. Nothing is drawn for a hub that isn't forward. Read-only: a
-// hover names a diamond, a click does nothing.
+// approved) and the same servers as diamonds round its hub. Nothing is drawn for a hub that isn't forward. A hover names a
+// diamond; a click on one round the hub (`sat`) switches that server for the project, one on the orbit does nothing.
 const KM_MCP_SRC = { global: 'accent', local: 'working', mcpjson: 'working', plugin: 'cat3', cloud: 'cat2' }, KM_MCP_STATE = { on: 'ok', off: 'danger', pending: 'working' };
 function kmDiamond(x, y, s, color, alpha, hollow) {
   if (!hollow) { kmMark('diamond', x, y, s, color, alpha); return; }
@@ -3056,7 +3056,7 @@ function kmDrawMcp(sub) {
   mark.forEach((s, i) => {
     const a = -Math.PI / 2 + 2 * Math.PI * i / mark.length, x = hx + Math.cos(a) * r, y = hy + Math.sin(a) * r, c = PAL[KM_MCP_STATE[s.state]] ?? PAL.muted2;
     kmDiamond(x, y, 3.2, c, L, s.state !== 'on');
-    km.hits.push({ type: 'mcp', i: s.id, id: s.id, x, y, r: 6 });
+    km.hits.push({ type: 'mcp', sat: true, i: `sat:${s.id}`, id: s.id, x, y, r: 6 });
   });
 }
 // A pulse where a search hit or a recent project landed: on a document's hit, where the document is in its project's
@@ -3128,7 +3128,7 @@ function kmTipHtml(h) {
     const s = km.mcp?.servers.find(x => x.id === h.id), sub = kmSubject(), mine = sub && km.mcp.projects[lay.hubs[sub.hub].key]?.servers.find(x => x.id === h.id);
     if (!s) return '';
     return `<b>${esc(s.name)}</b><div class="m">MCP server · ${esc(MCP_SOURCES.find(([id]) => id === s.source)?.[1] ?? s.source)}</div>`
-      + (mine ? `<div class="m">${esc(lay.hubs[sub.hub].t.name)}: ${mine.state === 'pending' ? 'not approved' : esc(mine.state)}</div>` : '');
+      + (mine ? `<div class="m">${esc(lay.hubs[sub.hub].t.name)}: ${mine.state === 'pending' ? 'not approved' : esc(mine.state)}${h.sat ? ' · click to switch' : ''}</div>` : '');
   }
   const r = lay.rim[h.i], t = r.t, head = `<b>${esc(t.name)}</b><div class="m">${esc(KM_SRC[t.src]?.[1] ?? t.src)} · ${esc(t.topic)} · ${esc(kmAge(t.mtime))}</div>`;
   if (r.uncharted) return `${head}<div>Orbits no project: nothing names it or links to it.</div>`;
@@ -3155,9 +3155,10 @@ function kmSetHover(h) {
 // the selected project when it orbits that one, else of the first project it orbits. The centre (MC_ROOT's CLAUDE.md)
 // and a rim item that orbits nothing show on their own.
 function kmClick(h) {
-  if (!h || h.type === 'mcp') return; // the MCP orbit is read-only
+  if (!h || (h.type === 'mcp' && !h.sat)) return; // the MCP orbit is read-only; the diamonds round the hub switch
   const { lay } = km;
-  if (h.type === 'centre') {
+  if (h.type === 'mcp') kmSwitchSat(h);
+  else if (h.type === 'centre') {
     if (!km.tree?.file) { toast(`No CLAUDE.md at ${km.root} in the index (missing, a link, or MC_EXCLUDE matches it)`, true); return; }
     kpShowFile(km.tree.file, 'CLAUDE.md', km.root);
   } else if (h.type === 'sector') {
@@ -3297,6 +3298,37 @@ async function kmLoad(refresh) {
     kpRelayout();
   } else if (pruned && !kp.sel && !kp.file) kpRender();
   if (mcpNew) { if (km.home && km.lay) km.cam = kmHomeCam(); kmRequest(); kpMcpRefresh(); }
+}
+// Switch one server or plugin of one project (a key of /api/mcp): the answer is that project's fresh inventory, drawn in place
+// (the map and the panel's groups); a refusal says why. True when it switched.
+let kmSwitching = false;
+async function kmMcpSwitch(key, kind, id, on) {
+  if (kmSwitching) return false;
+  kmSwitching = true;
+  try {
+    const r = await mcpSwitch(key, kind, id, on);
+    if (!r.ok) { toast(r.reason, true, 6000); return false; }
+    if (km.mcp?.projects) { km.mcp.projects[key] = r.project; km.mcpJson = JSON.stringify(km.mcp); }
+    kmRequest(); kpMcpRefresh();
+    return true;
+  } finally { kmSwitching = false; }
+}
+// A switch button in the panel; the new button gets the focus the old one had.
+async function kpSwitch(b, key) {
+  const s = mcpSwitchOf(b);
+  if (!s) return;
+  b.disabled = true;
+  const done = await kmMcpSwitch(key, s.kind, s.id, s.on);
+  if (!done) { if (b.isConnected) b.disabled = false; return; }
+  kpBody.querySelector(`[data-${s.kind}="${CSS.escape(s.id)}"] [data-sw]`)?.focus();
+}
+// A click on a diamond round the hub: the other state of that server for that project.
+function kmSwitchSat(h) {
+  const sub = kmSubject(), hub = sub && km.lay.hubs[sub.hub], inv = hub && km.mcp?.projects[hub.key], row = inv?.servers.find(x => x.id === h.id);
+  if (!row) return;
+  const why = mcpWhyNot(row.source, inv.recorded);
+  if (why) { toast(why, true); return; }
+  kmMcpSwitch(hub.key, 'server', row.id, row.state !== 'on');
 }
 // The MCP groups drawn again in place, so the panel's scroll and open sections stay.
 function kpMcpRefresh() {
@@ -3567,7 +3599,8 @@ kpBody.addEventListener('click', e => {
     kp.shown.set(g, n + KP_PAGE);
     b.insertAdjacentHTML('afterend', kpRowsHtml(kpCtx(), hub, g, n, n + KP_PAGE));
     b.remove();
-  } else if (d.copyPath !== undefined) kpCopyPath(b);
+  } else if (d.sw !== undefined && hub) kpSwitch(b, hub.key);
+  else if (d.copyPath !== undefined) kpCopyPath(b);
   else if (d.app && hub) pmapOpen(kmProject(hub.t), d.app, b, { toast, opened: pmapOpened });
 });
 // A section closed with the preview in it closes the preview.

@@ -13,7 +13,8 @@ const all = { servers: [], plugins: [{ id: 'acme-p@mkt', name: 'acme-p', brings:
 test('kpMcpOf is undefined until the answer is in, empty for a project it does not list', () => {
   assert.equal(kpMcpOf(null, 'tools/acme-app'), undefined);
   assert.equal(kpMcpOf({ failed: true }, 'tools/acme-app'), null, 'a failed read is not still loading');
-  assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], brings: { 'acme-p@mkt': all.plugins[0].brings } });
+  assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], recorded: false, brings: { 'acme-p@mkt': all.plugins[0].brings } });
+  assert.equal(kpMcpOf({ ...all, projects: { 'tools/acme-app': { servers: [], plugins: [], recorded: true } } }, 'tools/acme-app').recorded, true);
   assert.equal(kpMcpOf(all, 'tools/acme-app').servers[0].name, 'acme');
 });
 
@@ -31,11 +32,22 @@ test('whereText says where a plugin is set', () => {
   assert.equal(whereText(null), 'not set anywhere: its default');
 });
 
-test('the panel escapes every name and the groups are not document sections; the map ignores a click on the orbit', () => {
+test('the panel escapes every name and the groups are not document sections; the map ignores a click on the orbit but not on the diamonds round the hub', () => {
   const html = panel.slice(panel.indexOf('export function kpMcpHtml'), panel.indexOf('// The related projects'));
   assert.ok(html.includes('esc(s.name)') && html.includes('esc(s.id)') && html.includes('esc(p.id)') && html.includes('esc(name)'));
   assert.ok(!/KP_SECTIONS\s*=\s*\[[^\]]*mcp/.test(panel));
-  assert.match(app, /function kmClick\(h\) \{\r?\n  if \(!h \|\| h\.type === 'mcp'\) return;/);
+  assert.match(app, /function kmClick\(h\) \{\r?\n  if \(!h \|\| \(h\.type === 'mcp' && !h\.sat\)\) return;/);
+  assert.match(app, /type: 'mcp', sat: true/, 'the diamonds round the hub are marked');
+  assert.equal(app.match(/type: 'mcp'/g).length, 2, 'the orbit push and the satellite one: no other hit is an mcp hit');
+});
+
+test('every server and plugin row has a switch, with the note under the groups, and the page code sends the key, never a path', () => {
+  const html = panel.slice(panel.indexOf('export function kpMcpHtml'), panel.indexOf('// The related projects'));
+  assert.equal(html.match(/mcpSwitchHtml\(/g).length, 2, 'one for servers, one for plugins');
+  assert.ok(panel.includes('role="switch"') && panel.includes('aria-checked=') && panel.includes('aria-label='));
+  assert.ok(panel.includes('A switch changes this project only. Claude sessions started here from now on use it; running sessions keep what they loaded.'));
+  assert.ok(html.includes('data-mcpg="note"'), 'the note is redrawn with the groups');
+  assert.match(panel, /body: JSON\.stringify\(\{ project, kind, id, on \}\)/);
 });
 
 test('the group counts come from the number of servers and plugins, not the rows (which include topic headers)', () => {

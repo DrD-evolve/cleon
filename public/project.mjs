@@ -9,7 +9,7 @@ import { mix } from '/palette.mjs';
 import { PAL, onPalette, catColor, kmStatusC, kmColors } from '/page-palette.mjs';
 import { radialLayout } from '/radial-layout.mjs';
 import { panelIndex, relatedProjects, kpMcpOf } from '/knowledge-panel.mjs';
-import { KP_PAGE, kpProjectHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
+import { KP_PAGE, kpProjectHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen, mcpSwitch, mcpSwitchOf } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
 const key = new URLSearchParams(location.search).get('key') ?? '';
@@ -37,11 +37,26 @@ const ctx = () => ({ lay, tree, byKey: idx.byKey, shares: idx.shares, links: idx
   age: ms => (ms ? `${ago(ms).replace(' ago', '')} old` : 'no files'), again: false, full: null, mcp: kpMcpOf(mcp, key) });
 
 const renderPanel = () => { $('#pj-panel').innerHTML = kpProjectHtml(ctx(), hub); };
+// A switch button: this project's fresh inventory from the answer, the panel drawn again (its scroll and open sections stay) and the
+// new button given the focus the old one had; a refusal says why.
+async function switchRow(b) {
+  const s = mcpSwitchOf(b);
+  if (!s) return;
+  b.disabled = true;
+  const r = await mcpSwitch(key, s.kind, s.id, s.on);
+  if (!r.ok) { toast(r.reason, true, 6000); b.disabled = false; return; }
+  mcp.projects[key] = r.project;
+  const top = $('#pj-panel').scrollTop;
+  renderPanel();
+  $('#pj-panel').scrollTop = top;
+  $('#pj-panel').querySelector(`[data-${s.kind}="${CSS.escape(s.id)}"] [data-sw]`)?.focus();
+}
 $('#pj-panel').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   const d = b.dataset;
-  if (d.rel) location.href = `/project?key=${encodeURIComponent(d.rel)}`;
+  if (d.sw !== undefined) switchRow(b);
+  else if (d.rel) location.href = `/project?key=${encodeURIComponent(d.rel)}`;
   else if (d.relall !== undefined) {
     kp.relAll = !kp.relAll;
     const wrap = b.closest('.kp-relwrap');

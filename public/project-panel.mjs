@@ -53,6 +53,25 @@ export function kpProjectHtml(ctx, hub) {
 // entry, no "show more"). Each carries data-mcpg so a redraw can swap both without redrawing the panel.
 export const MCP_SOURCES = [['global', 'All projects'], ['local', 'This project only'], ['mcpjson', "Repo's .mcp.json"], ['plugin', 'From a plugin'], ['cloud', 'claude.ai']];
 const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not approved', 'working'] };
+export const MCP_NOTE = 'A switch changes this project only. Claude sessions started here from now on use it; running sessions keep what they loaded.';
+// Why a server's switch can't be used, or '': a row kept in ~/.claude.json is switched in this project's entry there, which Claude makes
+// the first time it runs in the folder (lib/mcp-switch.mjs never creates one).
+export const mcpWhyNot = (source, recorded) => (source !== 'mcpjson' && !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');
+// A switch's button: it says on or off itself (aria-checked) and asks for the other; `why` disables it.
+const mcpSwitchHtml = (esc, name, state, why) => `<button type="button" class="mcp-sw" data-sw role="switch" aria-checked="${state === 'on'}" aria-label="${esc(name)}, this project"`
+  + ` title="${esc(why || (state === 'on' ? `Turn ${name} off for this project` : state === 'pending' ? `Not approved: turning ${name} on approves it for this project` : `Turn ${name} on for this project`))}"${why ? ' disabled' : ''}></button>`;
+// The server or plugin a switch button belongs to, and what a click on it asks for (the other state): null if it is not one.
+export function mcpSwitchOf(b) {
+  const row = b.closest('[data-server], [data-plugin]');
+  if (!row) return null;
+  return { kind: row.dataset.server !== undefined ? 'server' : 'plugin', id: row.dataset.server ?? row.dataset.plugin, on: b.getAttribute('aria-checked') !== 'true' };
+}
+// POST /api/mcp/switch for one project (a key of /api/mcp, never a path): { ok: true, project } or { ok: false, reason }.
+export async function mcpSwitch(project, kind, id, on) {
+  const r = await fetch('/api/mcp/switch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, kind, id, on }) }).catch(() => null);
+  const d = r ? await r.json().catch(() => null) : null;
+  return d?.ok ? d : { ok: false, reason: d?.reason ?? "Couldn't reach Cleon." };
+}
 export function kpMcpHtml(ctx) {
   const { esc, kp, pal, mcp } = ctx, group = (g, glyph, label, rows, on, total) => {
     const head = `<span class="kp-g">${glyph}</span><span>${label}</span>`;
@@ -68,17 +87,18 @@ export function kpMcpHtml(ctx) {
     servers.push(`<div class="kp-topic"><span>${label}</span><span>${mine.length}</span></div>`);
     for (const s of mine) {
       const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off;
-      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span></div>`);
+      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, mcpWhyNot(s.source, mcp.recorded))}</div>`);
     }
   }
   const plugins = (mcp?.plugins ?? []).map(p => {
     const name = p.id.split('@')[0];
     return `<div class="kp-mcp" data-plugin="${esc(p.id)}" data-state="${p.on ? 'on' : 'off'}"><span class="kp-g">⬢</span><span class="kp-name">${esc(name)}</span>`
-      + `<span class="kp-chip" style="color:${p.on ? pal.ok : pal.muted2}">${p.on ? 'on' : 'off'}</span>`
+      + `<span class="kp-chip" style="color:${p.on ? pal.ok : pal.muted2}">${p.on ? 'on' : 'off'}</span>${mcpSwitchHtml(esc, name, p.on ? 'on' : 'off', '')}`
       + `<span class="kp-why">${esc(bringsText(mcp.brings[p.id]))} · ${esc(whereText(p.setIn))}</span></div>`;
   });
   return group('mcp', '◆', 'MCP servers', servers, list.filter(s => s.state === 'on').length, list.length)
-    + group('plugins', '⬢', 'Plugins', plugins, (mcp?.plugins ?? []).filter(p => p.on).length, (mcp?.plugins ?? []).length);
+    + group('plugins', '⬢', 'Plugins', plugins, (mcp?.plugins ?? []).filter(p => p.on).length, (mcp?.plugins ?? []).length)
+    + (list.length || plugins.length ? `<p class="kp-note" data-mcpg="note">${MCP_NOTE}</p>` : '');
 }
 // The related projects, the top KP_RELATED or all of them, then the button that shows all or fewer, so every project
 // the header counts is reachable.

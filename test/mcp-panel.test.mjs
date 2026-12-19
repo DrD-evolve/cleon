@@ -201,7 +201,8 @@ test('cardPlace puts the card under the name, flips left at the right edge and s
   const a = { left: 100, right: 160, top: 50, bottom: 70 };
   assert.deepEqual(cardPlace(a, { w: 300, h: 200 }, { w: 1000, h: 800 }), { left: 100, top: 74, flip: false });
   assert.deepEqual(cardPlace({ left: 800, right: 900, top: 50, bottom: 70 }, { w: 300, h: 200 }, { w: 1000, h: 800 }), { left: 496, top: 74, flip: true });
-  assert.equal(cardPlace({ ...a, top: 700, bottom: 720 }, { w: 300, h: 200 }, { w: 1000, h: 800 }).top, 596);
+  assert.equal(cardPlace({ ...a, top: 700, bottom: 720 }, { w: 300, h: 200 }, { w: 1000, h: 800 }).top, 496, 'above the name, not over it');
+  assert.equal(cardPlace({ ...a, top: 150, bottom: 170 }, { w: 300, h: 200 }, { w: 1000, h: 300 }).top, 96, 'fits neither way: kept inside the window');
   assert.equal(cardPlace({ left: 10, right: 20, top: 0, bottom: 10 }, { w: 300, h: 200 }, { w: 200, h: 800 }).left, 4);
 });
 
@@ -213,6 +214,10 @@ test('the panel draws N \u00b7 M beside a server name, a focusable name, and the
   const card = await readFile(new URL('../public/mcp-card.mjs', import.meta.url), 'utf8');
   assert.match(card, /export function attachMcpCard/);
   assert.match(card, /'Escape'/);
+  assert.match(card, /export const mcpCardOpen = /);
+  assert.match(card, /addEventListener\('scroll', e => \{ if \(anchor && !card\.contains\(e\.target\)\) place\(anchor\); \}/, 'a scroll (keyboard focus scrolling the name into view) moves the card rather than closing it');
+  assert.match(app, /\|\| mcpCardOpen\(\)\) return;/, "the panel's own Esc leaves the key to an open card");
+  assert.match(card, /'focusout', e => \{ if \(nameOf\(e\) && !card\.contains\(e\.relatedTarget\)/, 'focus moving into the card keeps it open');
   assert.match(card, /aria-describedby/);
   const proj = await readFile(new URL('../public/project.mjs', import.meta.url), 'utf8');
   assert.match(proj, /attachMcpCard\(/);

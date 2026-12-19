@@ -906,3 +906,13 @@ test('runPlanner: a locked box with one hidden task of two is carried with its t
   assert.deepEqual(next.plan.boxes.map(b => [b.id, b.itemIds]), [['b2', ['linear:ACME-9', hiddenItem.id]]]);
   assert.ok(next.plan.items.some(i => i.id === hiddenItem.id), 'the hidden task stays in the saved plan');
 });
+
+test('runPlanner: a hidden task of a dropped locked box stays out of the prompt while it is still a candidate', async () => {
+  // Hidden by its id only (its title does not name the project), so the candidate filter keeps it; the saved plan hides it.
+  const calls = [], pat = /acme-31/i, quiet = item(31, { title: 'ZZQUIET task' });
+  const saved = savedPlan([lk('b2', 13, 20, 14, 10, { itemId: quiet.id })], { items: [quiet] });
+  await runPlanner({ state: withPlan(saved), candidates: { items: [item(2), quiet], opportunities: [] }, hours: HOURS, now: NOW, exclude: pat, run: stubRun(okEnvelope(reply([])), calls) });
+  const prompt = calls[0].prompt;
+  assert.ok(!prompt.includes('ZZQUIET') && !/ACME-31/i.test(prompt), 'neither its title nor its id is sent');
+  assert.ok(prompt.includes('Item 2'), 'a shown candidate still is');
+});

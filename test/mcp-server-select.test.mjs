@@ -14,9 +14,9 @@ const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8')
 function loadPanel() {
   const src = panel.replace(/import \{ KM_SRC[^\n]*\n/, 'const KM_SRC = {}, KM_HOW = {}, PMAP_STATE = {}, pmapState = () => {};\n')
     .replace("'/knowledge-panel.mjs'", JSON.stringify(new URL('../public/knowledge-panel.mjs', import.meta.url).href));
-  const file = join(mkdtempSync(join(os.tmpdir(), 'cleon-srvsel-')), 'panel.mjs');
+  const dir = mkdtempSync(join(os.tmpdir(), 'cleon-srvsel-')), file = join(dir, 'panel.mjs');
   writeFileSync(file, src);
-  return import(pathToFileURL(file).href);
+  return import(pathToFileURL(file).href).finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const pal = { ok: '#0f0', muted2: '#888', working: '#fa0' };
@@ -97,12 +97,15 @@ after(() => { server.close(); rmSync(tmp, { recursive: true, force: true }); });
 
 const key = 'tools/acme-app';
 const getAll = async () => (await fetch(`${BASE}/api/mcp`)).json();
-const post = a => fetch(`${BASE}/api/mcp/switch`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ project: key, kind: 'server', ...a }) }).then(r => r.json());
-// What a click sends, from the markup: the row's ids and the other state than the switch shows (as mcpSwitchOf reads it).
+const post = a => fetch(`${BASE}/api/mcp/switch`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ kind: 'server', ...a }) }).then(r => r.json());
+// What a click sends, from the markup: the row's ids and the other state than the switch shows (as mcpSwitchOf reads it). The
+// server list's row names its project (data-project, as the page reads it); the project group's is the panel's project.
+const unesc = s => s.replace(/&(lt|gt|quot|#39|amp);/g, (_, e) => ({ lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' }[e]));
 const argsOf = (html, id, project) => {
-  const m = html.match(new RegExp(`<div class="kp-mcp" data-server="${id}"${project ? ` data-project="${project}"` : ''}[^>]*>[\\s\\S]*?aria-checked="(true|false)"`));
-  assert.ok(m, id);
-  return { id, on: m[1] !== 'true' };
+  const rows = [...html.matchAll(new RegExp(`<div class="kp-mcp" data-server="${id}"(?: data-project="([^"]*)")?[^>]*>[\\s\\S]*?aria-checked="(true|false)"`, 'g'))];
+  const row = project ? rows.find(r => unesc(r[1] ?? '') === project) : rows[0];
+  assert.ok(row, id);
+  return { id, project: project ? unesc(row[1]) : key, on: row[2] !== 'true' };
 };
 const fromServerList = async (id, project) => {
   const a = await getAll(), srvRow = a.servers.find(s => s.id === id);
@@ -115,6 +118,7 @@ const fromProjectGroup = async id => {
 
 test('the server list and the project group switch a recorded server to the same bytes', async () => {
   const before0 = readFileSync(CJ, 'utf8');
+  assert.equal(mcpUsers(await getAll(), 'global:acme_global').n, 2, 'two rows: the click must take its own row\'s project');
   assert.equal((await post(await fromServerList('global:acme_global', key))).ok, true);
   const viaServer = readFileSync(CJ, 'utf8');
   assert.notEqual(viaServer, before0);

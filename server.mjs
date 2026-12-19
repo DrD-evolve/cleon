@@ -82,10 +82,10 @@ const { peers: PEER_LIST, refused: PEERS_REFUSED } = parsePeers(PEERS_SRC);
 // A peer's own Resources sample: `local=1`, so two Cleons that peer each other never keep each other sampling.
 const PEER_RES = '/api/resources?local=1';
 const PEER_USAGE = '/api/usage-input';
-// A peer's first Resources sample takes a few seconds, its first usage read a full transcript scan; a timeout
-// would count against the whole peer.
+// A peer's first Resources sample takes a few seconds, its first usage read a full transcript scan, and a loaded
+// peer also takes several seconds over its runs; a timeout only leaves that path's rows stale.
 // A peer given as ssh://<host> is read through a tunnel this Cleon runs (startTunnels), so it has no URL until then.
-const PEERS = PEER_LIST.map(p => peerSource({ name: p.name, url: p.url ?? null }, { slowPaths: { '/api/process-input': 30_000, [PEER_RES]: 20_000, [PEER_USAGE]: 60_000, '/api/step-models': 60_000 } }));
+const PEERS = PEER_LIST.map(p => peerSource({ name: p.name, url: p.url ?? null }, { slowPaths: { '/api/runs': 15_000, '/api/process-input': 30_000, [PEER_RES]: 20_000, [PEER_USAGE]: 60_000, '/api/step-models': 60_000 } }));
 const TUNNELS = new Map(); // peer name → its tunnel (lib/tunnel.mjs supervise)
 // Each peer's last answer for `path`, for the ones that have one (never waits on the network).
 const fromPeers = path => PEERS.map(p => ({ name: p.name, value: p.get(path) })).filter(x => x.value != null);

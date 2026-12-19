@@ -2397,7 +2397,8 @@ function renderStats() {
 const peerNote = p => (!p.online ? `${p.name}'s Cleon at ${p.url ?? '(no port yet)'} isn't answering (${p.error}). Its rows are hidden until it does.`
   : `${p.name}'s Cleon at ${p.url}: its rows show here, tagged ${p.name}. Click to open its page.`
     + (p.missing?.length ? `\nIt's on an older Cleon, without ${p.missing.join(', ')}. Update it to show those here too.` : '')
-    + (p.failing?.length ? `\n${p.failing.map(f => `${f.path} answered HTTP ${f.status}`).join(', ')}, so those rows are left out.` : ''))
+    + (p.failing?.some(f => f.status) ? `\n${p.failing.filter(f => f.status).map(f => `${f.path} answered HTTP ${f.status}`).join(', ')}, so those rows are left out.` : '')
+    + (p.failing?.some(f => f.error) ? `\n${p.failing.filter(f => f.error).map(f => `${f.path}: ${f.error}`).join('; ')}. Their last answer shows until it is 15 s old.` : ''))
   + (p.tunnel ? `\n${tunnelNote(p.tunnel)}` : '');
 // The SSH tunnel this Cleon runs to a peer (MC_PEERS name=ssh://<host>): running, or why not and when it tries again.
 const tunnelNote = t => `SSH tunnel to ${t.target}, on port ${t.port}: ${t.state === 'running' ? 'running'

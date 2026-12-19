@@ -32,11 +32,11 @@ test('whereText says where a plugin is set', () => {
   assert.equal(whereText(null), 'not set anywhere: its default');
 });
 
-test('the panel escapes every name and the groups are not document sections; the map ignores a click on the orbit but not on the diamonds round the hub', () => {
+test('the panel escapes every name and the groups are not document sections; a click on an orbit diamond chooses the server, and the diamonds round the hub switch', () => {
   const html = panel.slice(panel.indexOf('export function kpMcpHtml'), panel.indexOf('// The related projects'));
   assert.ok(html.includes('esc(s.name)') && html.includes('esc(s.id)') && html.includes('esc(p.id)') && html.includes('esc(name)'));
   assert.ok(!/KP_SECTIONS\s*=\s*\[[^\]]*mcp/.test(panel));
-  assert.match(app, /function kmClick\(h\) \{\r?\n  if \(!h \|\| \(h\.type === 'mcp' && !h\.sat\)\) return;/);
+  assert.match(app, /function kmClick\(h\) \{\r?\n  if \(!h\) return;\r?\n  if \(h\.type === 'mcp' && !h\.sat\) \{ if \(kp\.server === h\.id\) kpServerBack\(\); else kpServerSelect\(h\.id\); return; \}/);
   assert.match(app, /type: 'mcp', sat: true/, 'the diamonds round the hub are marked');
   assert.equal(app.match(/type: 'mcp'/g).length, 2, 'the orbit push and the satellite one: no other hit is an mcp hit');
 });

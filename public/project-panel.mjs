@@ -12,7 +12,7 @@
 //   full         the project page's address, for the side panel's "Full view" link; null on the page itself
 // Every name, title, topic and why is set escaped: vault pages and memory notes are untrusted text.
 import { KM_SRC, KM_HOW, PMAP_STATE, pmapState } from '/page-palette.mjs';
-import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder, bringsText, whereText, mcpWhyNot, mcpApproveText } from '/knowledge-panel.mjs';
+import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder, bringsText, whereText, mcpWhyNot, mcpApproveText, mcpCountsText } from '/knowledge-panel.mjs';
 
 export const KM_GROUP = { docs: 'Docs & decisions', comms: 'Comms & meetings', outputs: 'Outputs', memory: 'Claude memory' };
 export const KP_PAGE = 25, KP_RELATED = 5;
@@ -56,8 +56,8 @@ const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not app
 export const MCP_NOTE = 'A switch changes this project only. Claude sessions started here from now on use it; running sessions keep what they loaded.';
 export { mcpWhyNot }; // (knowledge-panel.mjs, where the tests can load it)
 // A switch's button: it says on or off itself (aria-checked) and asks for the other; `why` disables it.
-const mcpSwitchHtml = (esc, name, state, why) => `<button type="button" class="mcp-sw" data-sw role="switch" aria-checked="${state === 'on'}" aria-label="${esc(name)}, this project"`
-  + ` title="${esc(why || (state === 'on' ? `Turn ${name} off for this project` : state === 'pending' ? `Not approved: turning ${name} on approves it for this project` : `Turn ${name} on for this project`))}"${why ? ' disabled' : ''}></button>`;
+const mcpSwitchHtml = (esc, name, state, why, who = 'this project') => `<button type="button" class="mcp-sw" data-sw role="switch" aria-checked="${state === 'on'}" aria-label="${esc(name)}, ${esc(who)}"`
+  + ` title="${esc(why || (state === 'on' ? `Turn ${name} off for ${who}` : state === 'pending' ? `Not approved: turning ${name} on approves it for ${who}` : `Turn ${name} on for ${who}`))}"${why ? ' disabled' : ''}></button>`;
 // The server or plugin a switch button belongs to, and what a click on it asks for (the other state): null if it is not one.
 export function mcpSwitchOf(b) {
   const row = b.closest('[data-server], [data-plugin]');
@@ -69,6 +69,20 @@ export async function mcpSwitch(project, kind, id, on) {
   const r = await fetch('/api/mcp/switch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project, kind, id, on }) }).catch(() => null);
   const d = r ? await r.json().catch(() => null) : null;
   return d?.ok ? d : { ok: false, reason: d?.reason ?? "Couldn't reach Cleon." };
+}
+// The server panel (an orbit diamond chosen on the map): every project and its own switch for this one server, the same switch
+// markup and the same click path as the project panel's group. users is mcpUsers' answer; names maps a project key to its name.
+export function kpServerHtml(ctx, server, users, names) {
+  const { esc, pal } = ctx, label = MCP_SOURCES.find(([k]) => k === server.source)?.[1] ?? server.source;
+  const rows = users.rows.map(r => {
+    const [word, tone] = MCP_STATE[r.state] ?? MCP_STATE.off, name = names.get(r.key) ?? r.key, why = mcpWhyNot(r.source, r.recorded);
+    return `<div class="kp-mcp" data-server="${esc(server.id)}" data-project="${esc(r.key)}" data-state="${esc(r.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, server.name, r.state, why, name)}`
+      + `${r.state === 'pending' ? `<span class="kp-why">${mcpApproveText(esc(server.name))}</span>` : ''}${why ? `<span class="kp-why">${esc(why)}</span>` : ''}</div>`;
+  });
+  return `<div class="kp-head"><div class="kp-eyebrow">MCP server · ${esc(label)}</div><h3 class="kp-title"><button class="kp-again" data-srvback title="Choose again to put the map back">${esc(server.name)}</button></h3>`
+    + `<div class="kp-chips"><span>${esc(mcpCountsText(users))}</span></div></div>`
+    + (rows.length ? `<div class="kp-list kp-srv">${rows.join('')}</div>` : '<p class="kp-note">No project gets it now.</p>')
+    + `<p class="kp-note">${MCP_NOTE}</p>`;
 }
 export function kpMcpHtml(ctx) {
   const { esc, kp, pal, mcp } = ctx, group = (g, glyph, label, rows, on, total) => {

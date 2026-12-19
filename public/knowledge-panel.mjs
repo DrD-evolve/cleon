@@ -137,6 +137,16 @@ export function kpMcpOf(all, key) {
   const mine = all.projects?.[key];
   return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], recorded: mine?.recorded === true, brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])) };
 }
+// Pure: who gets one MCP server (id '<source>:<name>') in the /api/mcp answer: a row per project that lists it, by key, with
+// how many and how many have it on. Nothing for a missing or failed answer.
+export function mcpUsers(all, id) {
+  const rows = Object.entries(all?.projects ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([key, p]) => {
+    const s = (p.servers ?? []).find(x => x.id === id);
+    return s ? [{ key, name: s.name, source: s.source, state: s.state, recorded: p.recorded === true }] : [];
+  });
+  return { rows, n: rows.length, on: rows.filter(r => r.state === 'on').length };
+}
+export const mcpCountsText = ({ n, on }) => `used by ${n} project${n === 1 ? '' : 's'} · on in ${on}`;
 // Why a server's switch can't be used, or '': a row kept in ~/.claude.json is switched in this project's entry there, which Claude makes
 // the first time it runs in the folder (lib/mcp-switch.mjs never creates one).
 export const mcpWhyNot = (source, recorded) => (source !== 'mcpjson' && !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');

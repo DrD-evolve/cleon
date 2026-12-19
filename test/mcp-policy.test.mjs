@@ -38,8 +38,8 @@ test('readManaged merges managed-settings.json then the .d files in name order: 
     d: { '20-b.json': { allowAllClaudeAiMcps: true, deniedMcpServers: [{ serverCommand: ['acme-cmd'] }], managedMcpServers: { acme_m2: {} }, enabledPlugins: { 'acme-p@mkt': false } },
       '10-a.json': { allowAllClaudeAiMcps: false, deniedMcpServers: byName(['acme_b']), allowedMcpServers: byName(['acme_ok']), disabledMcpjsonServers: ['acme_repo'] },
       '.hidden.json': { deniedMcpServers: byName(['acme_hidden']) }, 'notes.txt': 'x' } });
-  assert.deepEqual(m.deny, { names: ['acme_a', 'acme_b'], other: true });
-  assert.deepEqual(m.allow, { names: ['acme_ok'], other: false });
+  assert.deepEqual(m.deny, { names: ['acme_a', 'acme_b'], cmd: true, url: false });
+  assert.deepEqual(m.allow, { names: ['acme_ok'], cmd: false, url: false });
   assert.equal(m.allowAllCloud, true, 'the later file wins a scalar');
   assert.equal(m.allowOnly, true);
   assert.deepEqual(m.servers.sort(), ['acme_m1', 'acme_m2']);
@@ -53,7 +53,7 @@ test('managed-mcp.json gives names only, and nothing from any managed file but n
     settings: { deniedMcpServers: [{ serverCommand: ['node', '/srv/SECRETCMD', '--token=SECRETARG'] }, { serverUrl: 'https://acme.invalid/SECRETURL' }], managedMcpServers: { acme_x: { command: 'SECRETCMD2', env: { T: 'SECRETENV' } } } },
     mcp: { mcpServers: { acme_y: { type: 'http', url: 'https://acme.invalid/SECRETURL2', headers: { Authorization: 'SECRETHDR' } }, acme_z: { command: 'SECRETCMD3', args: ['SECRETARG2'], env: { K: 'SECRETENV2' } } } } });
   assert.deepEqual(m.mcpFile, ['acme_y', 'acme_z']);
-  assert.deepEqual(m.deny, { names: [], other: true });
+  assert.deepEqual(m.deny, { names: [], cmd: true, url: true });
   assert.ok(!/SECRET/.test(JSON.stringify(m)));
 });
 
@@ -86,13 +86,17 @@ test('managedMcpServers alone adds Set by policy rows without making anything ex
     ['managed:acme_corp=on/managed', 'global:acme_global=on', 'global:acme_other=on', 'local:acme_local=on', 'cloud:claude.ai Acme Docs=off']);
 });
 
-test('a denied server is hidden, whichever settings layer denies it (managed or user, not the project), and deny beats the allowlist and a managed row', async () => {
+test('a denied server is hidden, whichever settings layer denies it (managed, user, project or local, as claude mcp list does), and deny beats the allowlist and a managed row', async () => {
   const m = await managed({ settings: { deniedMcpServers: byName(['acme_global', 'acme_corp']), allowedMcpServers: byName(['acme_global', 'acme_other', 'acme_local']), managedMcpServers: { acme_corp: {} } } });
   assert.deepEqual(rows(projectInventory(src(base, { managed: m }), { path: A })), ['global:acme_other=on', 'local:acme_local=on']);
   const user = projectInventory(src(base, { userSettings: pickSettings({ deniedMcpServers: byName(['acme_other']) }) }), { path: A });
   assert.deepEqual(rows(user).filter(x => x.includes('acme_other')), []);
-  const project = projectInventory(src(base, { settings: pickSettings({ deniedMcpServers: byName(['acme_other']) }) }), { path: A });
-  assert.ok(rows(project).includes('global:acme_other=on'), "a project's own deny list does not count");
+  for (const layer of ['settings', 'settingsLocal']) {
+    const project = projectInventory(src(base, { [layer]: pickSettings({ deniedMcpServers: byName(['acme_other']) }) }), { path: A });
+    assert.ok(!rows(project).some(x => x.includes('acme_other')), `a deny list in ${layer} counts`);
+  }
+  const cold = { ...base, projects: { [A]: { mcpServers: { acme_local: {} } } } }; // not trusted: claude mcp list still applies it
+  assert.ok(!rows(projectInventory(src(cold, { settings: pickSettings({ deniedMcpServers: byName(['acme_other']) }) }), { path: A })).some(x => x.includes('acme_other')));
 });
 
 test('a denied claude.ai connector is hidden by its display name', async () => {
@@ -109,11 +113,11 @@ test('an allowlist hides the servers it leaves out (connectors too, their names 
   assert.equal(projectInventory(src(base, { managed: await managed({ settings: {} }) }), { path: A }).servers.length, 4, 'no list: no limit');
 });
 
-test('allowlist layers: user counts, a project only in a trusted folder, and allowManagedMcpServersOnly leaves only the managed one', async () => {
+test('allowlist layers: user and project count (trusted folder or not, as claude mcp list does), and allowManagedMcpServersOnly leaves only the managed one', async () => {
   const user = pickSettings({ allowedMcpServers: byName(['acme_global']) }), shared = pickSettings({ allowedMcpServers: byName(['acme_other']) });
   assert.deepEqual(rows(projectInventory(src(base, { userSettings: user, settings: shared }), { path: A })), ['global:acme_global=on', 'global:acme_other=on'], 'lists combine');
   const cold = { ...base, projects: { [A]: { mcpServers: { acme_local: {} } } } }; // not trusted
-  assert.deepEqual(rows(projectInventory(src(cold, { userSettings: user, settings: shared }), { path: A })), ['global:acme_global=on'], 'an untrusted folder\'s list is ignored');
+  assert.deepEqual(rows(projectInventory(src(cold, { userSettings: user, settings: shared }), { path: A })), ['global:acme_global=on', 'global:acme_other=on'], 'an untrusted folder\'s list counts too');
   const only = await managed({ settings: { allowManagedMcpServersOnly: true, allowedMcpServers: byName(['acme_local']) } });
   assert.deepEqual(rows(projectInventory(src(base, { userSettings: user, settings: shared, managed: only }), { path: A })), ['local:acme_local=on']);
 });
@@ -121,7 +125,7 @@ test('allowlist layers: user counts, a project only in a trusted folder, and all
 test('an entry by command or url cannot be checked by name: the row stays and says the policy may block it', async () => {
   const allow = await managed({ settings: { allowedMcpServers: [{ serverName: 'acme_other' }, { serverCommand: ['acme-cmd'] }] } });
   assert.deepEqual(rows(projectInventory(src(base, { managed: allow }), { path: A })),
-    ['global:acme_global=on/unknown', 'global:acme_other=on/unknown', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off/unknown']);
+    ['global:acme_global=on/unknown', 'global:acme_other=on/unknown', 'local:acme_local=on/unknown'], 'a connector is remote: a command entry cannot allow it, nor can a name');
   const deny = await managed({ settings: { deniedMcpServers: [{ serverName: 'acme_global' }, { serverUrl: 'https://acme.invalid/*' }] } });
   assert.deepEqual(rows(projectInventory(src(base, { managed: deny }), { path: A })), ['global:acme_other=on/unknown', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off/unknown']);
 });
@@ -176,4 +180,12 @@ test('a name on an allowlist that also has command or url entries is not proof: 
     ['managed:acme_corp=on/managed', 'global:acme_global=on/unknown', 'global:acme_other=on/unknown', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off/unknown']);
   const clean = await managed({ settings: { allowedMcpServers: byName(['acme_other']) } });
   assert.deepEqual(rows(projectInventory(src(base, { managed: clean }), { path: A })), ['global:acme_other=on']);
+});
+
+test('a claude.ai connector is remote: command entries leave it decided by name, url entries leave it unknown', async () => {
+  const cmdDeny = await managed({ settings: { deniedMcpServers: [{ serverCommand: ['acme-cmd'] }] } });
+  assert.deepEqual(rows(projectInventory(src(base, { managed: cmdDeny }), { path: A })),
+    ['global:acme_global=on/unknown', 'global:acme_other=on/unknown', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off']);
+  const urlAllow = await managed({ settings: { allowedMcpServers: [{ serverName: 'acme_other' }, { serverUrl: 'https://acme.invalid/*' }] } });
+  assert.ok(rows(projectInventory(src(base, { managed: urlAllow }), { path: A })).includes('cloud:claude.ai Acme Docs=off/unknown'));
 });

@@ -435,3 +435,16 @@ test('a server the policy hides is refused with 409, not found as 404, and nothi
   assert.equal(existsSync(t.localFile), false);
   assert.equal((await t.sw({ kind: 'server', id: 'local:acme_local', on: false })).ok, true, 'a server the policy leaves alone still switches');
 });
+
+test('a remembered claude.ai connector that policy now hides does not come back, and its switch is refused as blocked', async () => {
+  const t = setup({ claudeJson: { entry: ',\n      "disabledMcpServers": [\n        "claude.ai Acme Docs"\n      ]' }, managed: { 'managed-settings.json': {} } });
+  const id = 'cloud:claude.ai Acme Docs';
+  assert.equal((await t.sw({ kind: 'server', id, on: true })).ok, true); // off the list: from now on only remembered
+  put(join(t.home, '..', 'managed', 'managed-settings.json'), { deniedMcpServers: [{ serverName: 'claude.ai Acme Docs' }] });
+  assert.ok(!withRemembered(await t.inv(), t.home, t.project.key).servers.some(s => s.id === id), 'not put back on the page');
+  const before = t.cj();
+  const r = await t.sw({ kind: 'server', id, on: false });
+  assert.deepEqual([r.ok, r.status], [false, 409]);
+  assert.match(r.reason, /^Blocked by policy/);
+  assert.equal(t.cj(), before);
+});

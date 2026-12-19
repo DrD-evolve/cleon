@@ -108,6 +108,83 @@ test('a peer that never answers goes offline after the timeout, and its rows sto
   assert.match(s.error, /no answer in 0.05 s/);
 });
 
+const hang = (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+
+test('a path that times out goes stale on its own: the peer and its other paths stay up', async () => {
+  let clock = 1_000, slow = false, n = 0;
+  const fetch = (url, init) => slow && url.endsWith('/api/runs') ? hang(url, init)
+    : Promise.resolve({ ok: true, status: 200, json: async () => ({ path: new URL(url).pathname, n: ++n }) });
+  const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch, timeoutMs: 30, now: () => clock });
+  const A = '/api/sessions', B = '/api/runs';
+  const round = async () => { p.get(A); p.get(B); await p.settle(); };
+  await round();
+  const a1 = p.get(A), b1 = p.get(B);
+  assert.ok(a1 && b1);
+  await p.settle();
+  slow = true;
+  clock += 2_500; await round();
+  assert.ok(p.get(A)); assert.deepEqual(p.get(B), b1);
+  await p.settle();
+  assert.equal(p.status().online, true);
+  assert.deepEqual(p.status().failing, [{ path: B, error: 'no answer in 0.03 s' }]);
+  clock += 5_000; await round();
+  assert.deepEqual(p.get(B), b1);                                  // 7.5 s old: still served
+  await p.settle();
+  clock += 8_000; await round();                                   // 15.5 s old: dropped, alone
+  assert.equal(p.get(B), null);
+  assert.ok(p.get(A));
+  assert.equal(p.status().online, true);
+  await p.settle();
+  slow = false;
+  clock += 2_500; await round();
+  const b2 = p.get(B);
+  assert.ok(b2 && b2.n !== b1.n);
+  await p.settle();
+  assert.deepEqual(p.status().failing, []);
+});
+
+test('a refused connection takes every path offline at once, and they come back when it answers', async () => {
+  let clock = 1_000, refuse = false;
+  const fetch = async url => {
+    if (refuse) throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    return { ok: true, status: 200, json: async () => ({ path: new URL(url).pathname }) };
+  };
+  const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch, timeoutMs: 30, now: () => clock });
+  const round = async () => { p.get('/api/sessions'); p.get('/api/runs'); await p.settle(); };
+  await round();
+  assert.ok(p.get('/api/sessions') && p.get('/api/runs'));
+  await p.settle();
+  refuse = true;
+  clock += 2_500; await round();
+  assert.equal(p.get('/api/sessions'), null);
+  assert.equal(p.get('/api/runs'), null);
+  assert.equal(p.status().online, false);
+  assert.match(p.status().error, /nothing listening/);
+  await p.settle();
+  refuse = false;
+  clock += 2_500; await round();
+  assert.ok(p.get('/api/sessions') && p.get('/api/runs'));
+  assert.equal(p.status().online, true);
+});
+
+test('a peer whose every path times out stays up until nothing has answered for staleMs', async () => {
+  let clock = 1_000, slow = false;
+  const fetch = (url, init) => slow ? hang(url, init) : Promise.resolve({ ok: true, status: 200, json: async () => ({ path: new URL(url).pathname }) });
+  const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch, timeoutMs: 30, now: () => clock });
+  const round = async () => { p.get('/api/sessions'); p.get('/api/runs'); await p.settle(); };
+  await round();
+  slow = true;
+  clock += 2_500; await round();
+  assert.equal(p.status().online, true);
+  assert.ok(p.get('/api/sessions') && p.get('/api/runs'));
+  await p.settle();
+  clock += 13_000; await round();                                  // 16.5 s since anything answered
+  assert.equal(p.status().online, false);
+  assert.equal(p.get('/api/sessions'), null);
+  assert.equal(p.get('/api/runs'), null);
+  assert.match(p.status().error, /no answer in/);
+});
+
 test("a peer missing an endpoint (an older Cleon) stays online: only that path comes back empty", async () => {
   // The clock moves on every read of it, so a failure recorded after a success is never at the same instant.
   let clock = 1_000;

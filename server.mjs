@@ -25,7 +25,7 @@ import { spansByTicket, ticketModels } from './lib/stepmodel.mjs';
 import adapter from './lib/adapters/index.mjs';
 import { PEERS_SRC, HEADLESS, HERDR_SESSION, PROJECT_LIST } from './lib/config.mjs';
 import { parsePeers, peerSource, ref, mergeList, mergeOrchestrators, mergeActivity, mergeWorkers, mergeStepModels, mergeHerdr, peerRuns, peerReviewOnly, peerSamples, peerCounts } from './lib/peers.mjs';
-import { readInventory } from './lib/mcp-inventory.mjs';
+import { readInventory, managedDirFor } from './lib/mcp-inventory.mjs';
 import { switchMcp, applyRemembered } from './lib/mcp-switch.mjs';
 import { buildIndex, stillIndexed, redactor, fileId } from './lib/knowledge.mjs';
 import { buildText, search } from './lib/search.mjs';
@@ -521,6 +521,8 @@ async function approveMerge({ ticket }) {
 }
 const HOST = process.env.MC_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.MC_PORT ?? 4317);
+// The managed policy folder the MCP rows are checked against (lib/mcp-inventory.mjs readManaged): where Claude Code keeps it on this system, unless MC_MANAGED_DIR says otherwise.
+const MANAGED_DIR = process.env.MC_MANAGED_DIR?.trim() || managedDirFor(process.platform);
 // The planner's cwd, one per port so two servers never share (or delete) each other's Claude project folder, and that
 // folder as the child sees it: CLAUDE_CONFIG_DIR is read from the child's environment, which leaves out what .env set.
 const plannerPlace = () => {
@@ -699,8 +701,8 @@ const routes = {
   '/api/activity': async q => activity(Number(q.get('rev')) || 0, Number(q.get('at')) || 0),
   '/api/knowledge': async q => ({ root: ROOT, tree: (await getIndex(q.get('refresh') === '1')).tree }),
   // Which MCP servers and plugins each project sees and whether they are on: names, source and state only (lib/mcp-inventory.mjs),
-  // read from this machine's home and each listed project. Not forwarded to peers.
-  '/api/mcp': async () => applyRemembered(await readInventory({ home: homedir(), exclude: EXCLUDE, projects: await mcpProjects() }), homedir()),
+  // read from this machine's home and each listed project, and the managed policy folder (MC_MANAGED_DIR, else Claude Code's own per-system one). Not forwarded to peers.
+  '/api/mcp': async () => applyRemembered(await readInventory({ home: homedir(), exclude: EXCLUDE, managedDir: MANAGED_DIR, projects: await mcpProjects() }), homedir()),
   // Names and text of the current index (waiting for its text to be read, the first time). Snippets are plain text.
   '/api/knowledge/search': async q => search(await (await getIndex()).text, q.get('q')),
 };
@@ -799,7 +801,7 @@ async function handle(req, res) {
       const project = typeof body.project === 'string' && (await mcpProjects()).find(p => p.key === body.project);
       if (!project) return json(res, { ok: false, reason: 'Not a listed project' }, 404);
       if (excludesFolder(project.path, EXCLUDE)) return json(res, { ok: false, reason: 'excluded' }, 403);
-      const r = await switchMcp({ home: homedir(), exclude: EXCLUDE, project, kind: body.kind, id: body.id, on: body.on });
+      const r = await switchMcp({ home: homedir(), exclude: EXCLUDE, managedDir: MANAGED_DIR, project, kind: body.kind, id: body.id, on: body.on });
       return json(res, r.ok ? r : { ok: false, reason: r.reason }, r.ok ? 200 : r.status);
     }
     if (url.pathname === '/api/herdr/focus') {

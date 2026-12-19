@@ -18,7 +18,7 @@ const cj0 = `{\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\
 put(CJ, cj0);
 
 Object.assign(process.env, {
-  MC_ROOT: root, MC_CATEGORIES: 'tools', MC_EXCLUDE: 'acme-secret', USERPROFILE: tmp, HOME: tmp,
+  MC_ROOT: root, MC_CATEGORIES: 'tools', MC_MANAGED_DIR: join(tmp, 'managed'), MC_EXCLUDE: 'acme-secret', USERPROFILE: tmp, HOME: tmp,
   MC_VAULT: join(tmp, 'vault'), MC_KNOWLEDGE_FOLDERS: 'docs=docs;comms=communications;outputs=outputs',
   MC_KNOWLEDGE_MATCH: '0', MC_HEADLESS: '1', MC_TODAY: '0', MC_SCAN: '0', MC_PROJECT_LIST: join(tmp, 'projects.json'),
 });

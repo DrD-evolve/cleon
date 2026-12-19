@@ -216,15 +216,14 @@ test('an enabledPlugins entry wins over the marketplace and the manifest', async
 });
 
 test('a marketplace name with .. or a separator is never turned into a folder', async () => {
-  const outside = join(tmp, 'outside-market');
-  put(join(outside, '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
-  for (const mkt of ['..', '../outside-market', 'a/b', 'a\\b']) {
+  for (const mkt of ['', '.', '..', '../outside-market', 'a/b', 'a\\b']) {
     const home = join(tmp, `mhome${++mseq}`), P = join(tmp, 'dev', `acme-m${mseq}`), plug = join(home, 'plug');
     put(join(P, '.mcp.json'), { mcpServers: {} });
     put(join(plug, '.claude-plugin', 'plugin.json'), {});
-    // planted so that a joined path would reach it: <home>/.claude/plugins/marketplaces/../outside-market resolves here
-    put(join(home, '.claude', 'plugins', 'outside-market', '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
-    put(join(home, '.claude', 'plugins', 'marketplaces', '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
+    // planted at each folder a joined <home>/.claude/plugins/marketplaces/<name> would reach: '' and '.' (marketplaces itself),
+    // '..' (plugins), '../outside-market', and 'a/b' (and 'a\\b' on Windows)
+    for (const at of [['marketplaces'], [], ['outside-market'], ['marketplaces', 'a', 'b']])
+      put(join(home, '.claude', 'plugins', ...at, '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
     put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { [`acme-plug@${mkt}`]: [{ scope: 'user', installPath: plug }] } });
     const inv = await readInventory({ home, projects: [{ key: 'k', path: P }], exclude: /(?!)/ }, {}, sharedState());
     assert.deepEqual(inv.projects.k.plugins, [{ id: `acme-plug@${mkt}`, on: true, setIn: null }], mkt);

@@ -76,9 +76,9 @@ export async function mcpSwitch(project, kind, id, on) {
 export function kpServerHtml(ctx, server, users, names) {
   const { esc, pal } = ctx, label = MCP_SOURCES.find(([k]) => k === server.source)?.[1] ?? server.source;
   const rows = users.rows.map(r => {
-    const [word, tone] = MCP_STATE[r.state] ?? MCP_STATE.off, name = names.get(r.key) ?? r.key, why = mcpWhyNot(r.source, r.recorded, r.trusted, r.policy);
+    const [word, tone] = MCP_STATE[r.state] ?? MCP_STATE.off, name = names.get(r.key) ?? r.key, why = mcpWhyNot(r.source, r.recorded, r.trusted, r.policy, r.approval);
     return `<div class="kp-mcp" data-server="${esc(server.id)}" data-project="${esc(r.key)}" data-state="${esc(r.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, server.name, r.state, why, name)}`
-      + `${r.state === 'pending' && !why ? `<span class="kp-why">${mcpApproveText(esc(server.name))}</span>` : ''}${why ? `<span class="kp-why">${esc(why)}</span>` : ''}${r.policy === 'unknown' ? `<span class="kp-why">${esc(MCP_POLICY_UNKNOWN)}</span>` : ''}</div>`;
+      + `${r.state === 'pending' && !why ? `<span class="kp-why">${mcpApproveText(esc(server.name), server.source)}</span>` : ''}${why ? `<span class="kp-why">${esc(why)}</span>` : ''}${r.policy === 'unknown' ? `<span class="kp-why">${esc(MCP_POLICY_UNKNOWN)}</span>` : ''}</div>`;
   });
   return `<div class="kp-head"><div class="kp-eyebrow">MCP server · ${esc(label)}</div><h3 class="kp-title"><button class="kp-again" data-srvback title="Choose again to put the map back">${esc(server.name)}</button></h3>`
     + `<div class="kp-chips"><span>${esc(mcpCountsText(users))}</span></div></div>`
@@ -99,10 +99,10 @@ export function kpMcpHtml(ctx) {
     if (!mine.length) continue;
     servers.push(`<div class="kp-topic"><span>${label}</span><span>${mine.length}</span></div>`);
     for (const s of mine) {
-      const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off, why = mcpWhyNot(s.source, mcp.recorded, mcp.trusted, s.policy);
+      const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off, why = mcpWhyNot(s.source, mcp.recorded, mcp.trusted, s.policy, s.approval);
       servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, why)}`
         // Approving runs what the repo supplies, so it is said in words, not only in a tooltip (the name only: no command, url or env is held).
-        + `${s.state === 'pending' && !why ? `<span class="kp-why">${mcpApproveText(esc(s.name))}</span>` : ''}${(s.state === 'pending' || why === MCP_POLICY) && why ? `<span class="kp-why">${esc(why)}</span>` : ''}${s.policy === 'unknown' ? `<span class="kp-why">${esc(MCP_POLICY_UNKNOWN)}</span>` : ''}</div>`);
+        + `${s.state === 'pending' && !why ? `<span class="kp-why">${mcpApproveText(esc(s.name), s.source)}</span>` : ''}${(s.state === 'pending' || why === MCP_POLICY) && why ? `<span class="kp-why">${esc(why)}</span>` : ''}${s.policy === 'unknown' ? `<span class="kp-why">${esc(MCP_POLICY_UNKNOWN)}</span>` : ''}</div>`);
     }
   }
   const plugins = (mcp?.plugins ?? []).map(p => {

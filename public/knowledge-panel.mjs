@@ -142,7 +142,7 @@ export function kpMcpOf(all, key) {
 export function mcpUsers(all, id) {
   const rows = Object.entries(all?.projects ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([key, p]) => {
     const s = (p.servers ?? []).find(x => x.id === id);
-    return s ? [{ key, name: s.name, source: s.source, state: s.state, policy: s.policy, recorded: p.recorded === true, trusted: p.trusted !== false }] : [];
+    return s ? [{ key, name: s.name, source: s.source, state: s.state, policy: s.policy, approval: s.approval, recorded: p.recorded === true, trusted: p.trusted !== false }] : [];
   });
   return { rows, n: rows.length, on: rows.filter(r => r.state === 'on').length };
 }
@@ -155,15 +155,15 @@ export const MCP_NOT_TRUSTED = "This folder is not trusted: Claude Code ignores 
 export const MCP_POLICY = "Set by policy: your organization's managed settings decide this.";
 // A row an allow or deny list may block by its command or url, which Cleon does not hold: it checks names only.
 export const MCP_POLICY_UNKNOWN = 'Policy may block this by its command or URL; Cleon checks names only.';
-export const mcpWhyNot = (source, recorded, trusted = true, policy = '') => (policy === 'managed' || policy === 'forced' ? MCP_POLICY : source === 'mcpjson' ? (trusted === false ? MCP_NOT_TRUSTED : '')
+export const mcpWhyNot = (source, recorded, trusted = true, policy = '', approval = source === 'mcpjson') => (policy === 'managed' || policy === 'forced' ? MCP_POLICY : approval ? (trusted === false ? MCP_NOT_TRUSTED : '')
   : !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');
 // What approving a repo's .mcp.json server does, said before it is done: its name only (never its command, url or env).
-export const mcpApproveText = name => `Approving lets Claude start ${name} from this repo's .mcp.json when a session starts here.`;
+export const mcpApproveText = (name, source = 'mcpjson') => `Approving lets Claude start ${name} from this repo's ${source === 'plugin' ? `${String(name).split(':')[1] ?? ''} plugin` : '.mcp.json'} when a session starts here.`;
 // Why a diamond round the hub won't switch its server, or '': it never approves a not-approved one (the map has no room for the
 // sentence above, so that is left to the panel row, which shows it).
 export const mcpPluginWhyNot = setIn => (setIn === 'managed' ? MCP_POLICY : '');
-export const mcpSatWhyNot = (row, recorded, trusted = true) => (mcpWhyNot(row.source, recorded, trusted, row.policy) || (row.source === 'mcpjson' && row.state === 'pending'
-  ? `${mcpApproveText(row.name)} Approve it with its switch in the side panel.` : ''));
+export const mcpSatWhyNot = (row, recorded, trusted = true) => (mcpWhyNot(row.source, recorded, trusted, row.policy, row.approval) || ((row.approval ?? row.source === 'mcpjson') && row.state === 'pending'
+  ? `${mcpApproveText(row.name, row.source)} Approve it with its switch in the side panel.` : ''));
 // Pure: what a plugin brings in words ('3 skills · 5 agents · hooks', zeros left out), 'nothing found' for none or unknown.
 export function bringsText(b) {
   const parts = b ? [['skill', b.skills], ['agent', b.agents], ['command', b.commands]].filter(([, n]) => n > 0).map(([w, n]) => `${n} ${w}${n === 1 ? '' : 's'}`) : [];

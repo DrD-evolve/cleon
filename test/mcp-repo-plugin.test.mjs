@@ -125,7 +125,7 @@ test('the approve sentence for a repo plugin server names the plugin; the map ne
   const row = { name: FULL, source: 'plugin', approval: true, state: 'pending' };
   assert.ok(mcpSatWhyNot(row, true).startsWith(sentence));
   assert.equal(mcpSatWhyNot({ ...row, state: 'on' }, true), '');
-  assert.equal(mcpWhyNot('plugin', true, true, false), '', 'a marketplace plugin row needs no approval or trust');
+  assert.equal(mcpWhyNot('plugin', true, true, '', false), '', 'a marketplace plugin row needs no approval or trust');
   assert.equal(mcpSatWhyNot({ name: 'plugin:acme:beta', source: 'plugin', state: 'on' }, true), '');
   // the side panel draws the same sentence
   const panel = await readFile(new URL('../public/project-panel.mjs', import.meta.url), 'utf8');

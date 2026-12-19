@@ -22,7 +22,7 @@ const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
 const pal = { ok: '#0f0', muted2: '#888', working: '#fa0' };
 const { kpServerHtml, kpMcpHtml } = await loadPanel();
 const srv = { id: 'global:acme', name: 'acme', source: 'global' };
-const row = (id, state) => ({ servers: [{ id, name: id.split(':')[1], source: id.split(':')[0], state }], plugins: [], recorded: true });
+const row = (id, state) => ({ servers: [{ id, name: id.split(':')[1], source: id.split(':')[0], ...(id.startsWith('mcpjson:') ? { approval: true } : {}), state }], plugins: [], recorded: true });
 const all = { servers: [srv], plugins: [], projects: { 'tools/acme-b': row('global:acme', 'off'), 'tools/acme-a': row('global:acme', 'on'), 'tools/acme-c': row('global:other', 'on'), 'tools/acme-d': { ...row('global:acme', 'on'), recorded: false } } };
 
 test('mcpUsers lists every project that has the server by key, and counts how many have it on', () => {
@@ -140,7 +140,7 @@ test('the server list and the project group approve a .mcp.json server to the sa
 });
 
 test('an untrusted project shows the Not trusted line and a disabled .mcp.json switch with the reason, not the approve sentence', () => {
-  const mj = { servers: [{ id: 'mcpjson:acme_repo', name: 'acme_repo', source: 'mcpjson', state: 'pending' }], plugins: [], recorded: true };
+  const mj = { servers: [{ id: 'mcpjson:acme_repo', name: 'acme_repo', source: 'mcpjson', approval: true, state: 'pending' }], plugins: [], recorded: true };
   const draw = trusted => kpMcpHtml({ esc, kp: { open: new Set() }, pal, mcp: kpMcpOf({ plugins: [], projects: { 'tools/acme-a': { ...mj, trusted } } }, 'tools/acme-a') });
   const no = draw(false), yes = draw(true);
   assert.ok(/<p class="kp-note" data-mcpg="trust">Not trusted: Claude Code hasn't been trusted in this folder/.test(no));

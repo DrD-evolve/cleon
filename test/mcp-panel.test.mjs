@@ -76,7 +76,7 @@ test('a not-approved repo server says in words what approving does, naming the s
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const draw = servers => kpMcpHtml({ esc, kp: { open: new Set(['mcp']) }, pal: {}, mcp: { servers, plugins: [], brings: {}, recorded: true } });
   const sentence = name => `Approving lets Claude start ${name} from this repo's .mcp.json when a session starts here.`;
-  const pending = draw([{ id: 'mcpjson:acme_unasked', name: 'acme_unasked', source: 'mcpjson', state: 'pending' }]);
+  const pending = draw([{ id: 'mcpjson:acme_unasked', name: 'acme_unasked', source: 'mcpjson', approval: true, state: 'pending' }]);
   assert.ok(pending.includes(sentence('acme_unasked')));
   assert.ok(pending.includes('role="switch"'));
   assert.ok(!draw([{ id: 'mcpjson:acme_repo', name: 'acme_repo', source: 'mcpjson', state: 'on' }]).includes('Approving lets Claude'));
@@ -86,21 +86,21 @@ test('a not-approved repo server says in words what approving does, naming the s
 test('a diamond round the hub never approves a repo .mcp.json server: it says what approving does and points at the panel switch', () => {
   const sentence = "Approving lets Claude start acme_unasked from this repo's .mcp.json when a session starts here.";
   assert.equal(mcpApproveText('acme_unasked'), sentence);
-  const why = mcpSatWhyNot({ name: 'acme_unasked', source: 'mcpjson', state: 'pending' }, true);
+  const why = mcpSatWhyNot({ name: 'acme_unasked', source: 'mcpjson', approval: true, state: 'pending' }, true);
   assert.ok(why.startsWith(sentence) && /side panel/.test(why));
-  assert.equal(mcpSatWhyNot({ name: 'acme_repo', source: 'mcpjson', state: 'on' }, true), '', 'an approved one switches off from the map');
-  assert.equal(mcpSatWhyNot({ name: 'acme_repo', source: 'mcpjson', state: 'off' }, true), '', 'one switched off here (already approved) goes back on');
+  assert.equal(mcpSatWhyNot({ name: 'acme_repo', source: 'mcpjson', approval: true, state: 'on' }, true), '', 'an approved one switches off from the map');
+  assert.equal(mcpSatWhyNot({ name: 'acme_repo', source: 'mcpjson', approval: true, state: 'off' }, true), '', 'one switched off here (already approved) goes back on');
   assert.match(mcpSatWhyNot({ name: 'acme', source: 'global', state: 'on' }, false), /no record of this folder/);
   assert.equal(mcpSatWhyNot({ name: 'acme', source: 'global', state: 'off' }, true), '');
   assert.match(app, /function kmSwitchSat\(h\) \{[\s\S]*?const why = mcpSatWhyNot\(row, inv\.recorded, inv\.trusted !== false\);\r?\n  if \(why\) \{ toast\(why/, 'the map asks the same helper before it switches');
-  assert.ok(panel.includes('mcpApproveText(esc(s.name))'), 'the panel row says the same sentence');
+  assert.ok(panel.includes('mcpApproveText(esc(s.name), s.source)'), 'the panel row says the same sentence');
 });
 
 test('kpMcpOf carries trusted (absent counts as trusted), and the not-trusted reason comes before the approve sentence', () => {
   const mk = trusted => ({ ...all, projects: { 'tools/acme-app': { servers: [], plugins: [], recorded: true, ...(trusted === undefined ? {} : { trusted }) } } });
   assert.deepEqual([undefined, true, false].map(t => kpMcpOf(mk(t), 'tools/acme-app').trusted), [true, true, false]);
   assert.match(MCP_NOT_TRUSTED, /^This folder is not trusted: Claude Code ignores this project's \.mcp\.json approvals here\./);
-  const pending = { name: 'acme_repo', source: 'mcpjson', state: 'pending' };
+  const pending = { name: 'acme_repo', source: 'mcpjson', approval: true, state: 'pending' };
   assert.equal(mcpSatWhyNot(pending, true, false), MCP_NOT_TRUSTED);
   assert.equal(mcpSatWhyNot({ ...pending, state: 'on' }, true, false), MCP_NOT_TRUSTED);
   assert.match(mcpSatWhyNot(pending, true, true), /^Approving lets Claude start acme_repo/);

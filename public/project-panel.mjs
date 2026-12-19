@@ -8,11 +8,11 @@
 //   hue(i)       a sector's colour;  pal, mix, statusC  the palette's colours and helpers (page-palette.mjs)
 //   esc, ago, dl, items(n), age(ms)   the page's text helpers
 //   again        whether the title is a "choose again" button (the side panel's)
-//   mcp          this project's MCP servers and plugins (kpMcpOf in knowledge-panel.mjs); undefined until they are read
+//   mcp          this project's MCP servers and plugins, and the tools by server id (kpMcpOf in knowledge-panel.mjs); undefined until they are read
 //   full         the project page's address, for the side panel's "Full view" link; null on the page itself
 // Every name, title, topic and why is set escaped: vault pages and memory notes are untrusted text.
 import { KM_SRC, KM_HOW, PMAP_STATE, pmapState } from '/page-palette.mjs';
-import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder, bringsText, whereText, mcpWhyNot, mcpPluginWhyNot, MCP_POLICY, MCP_POLICY_UNKNOWN, mcpApproveText, mcpCountsText } from '/knowledge-panel.mjs';
+import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder, bringsText, whereText, mcpWhyNot, mcpPluginWhyNot, MCP_POLICY, MCP_POLICY_UNKNOWN, mcpApproveText, mcpCountsText, toolCounts, MCP_NOT_SEEN } from '/knowledge-panel.mjs';
 
 export const KM_GROUP = { docs: 'Docs & decisions', comms: 'Comms & meetings', outputs: 'Outputs', memory: 'Claude memory' };
 export const KP_PAGE = 25, KP_RELATED = 5;
@@ -56,6 +56,11 @@ const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not app
 export const MCP_NOTE = 'A switch changes this project only. Claude sessions started here from now on use it; running sessions keep what they loaded.';
 export const MCP_UNTRUSTED_NOTE = "Not trusted: Claude Code hasn't been trusted in this folder, so this repo's own approvals of its .mcp.json servers don't count here.";
 export { mcpWhyNot }; // (knowledge-panel.mjs, where the tests can load it)
+// A server's count beside its name: tools, then (in amber) how many of them change things; a dash until a session has loaded it.
+export const mcpCountHtml = (esc, info, name) => {
+  const c = toolCounts(info, name);
+  return c ? `<span class="mcp-n" title="${c.n} tool${c.n === 1 ? '' : 's'}, ${c.changes} change things">${c.n} \u00b7 <b>${c.changes}</b></span>` : `<span class="mcp-n none" title="${esc(MCP_NOT_SEEN)}">\u2013</span>`;
+};
 // A switch's button: it says on or off itself (aria-checked) and asks for the other; `why` disables it.
 const mcpSwitchHtml = (esc, name, state, why, who = 'this project') => `<button type="button" class="mcp-sw" data-sw role="switch" aria-checked="${state === 'on'}" aria-label="${esc(name)}, ${esc(who)}"`
   + ` title="${esc(why || (state === 'on' ? `Turn ${name} off for ${who}` : state === 'pending' ? `Not approved: turning ${name} on approves it for ${who}` : `Turn ${name} on for ${who}`))}"${why ? ' disabled' : ''}></button>`;
@@ -100,7 +105,7 @@ export function kpMcpHtml(ctx) {
     servers.push(`<div class="kp-topic"><span>${label}</span><span>${mine.length}</span></div>`);
     for (const s of mine) {
       const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off, why = mcpWhyNot(s.source, mcp.recorded, mcp.trusted, s.policy, s.approval);
-      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, why)}`
+      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name"><button type="button" class="mcp-nm" data-tools="${esc(s.id)}">${esc(s.name)}</button>${mcpCountHtml(esc, mcp.tools?.[s.id], s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, why)}`
         // Approving runs what the repo supplies, so it is said in words, not only in a tooltip (the name only: no command, url or env is held).
         + `${s.state === 'pending' && !why ? `<span class="kp-why">${mcpApproveText(esc(s.name), s.source)}</span>` : ''}${(s.state === 'pending' || why === MCP_POLICY) && why ? `<span class="kp-why">${esc(why)}</span>` : ''}${s.policy === 'unknown' ? `<span class="kp-why">${esc(MCP_POLICY_UNKNOWN)}</span>` : ''}</div>`);
     }

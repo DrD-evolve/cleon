@@ -8,7 +8,8 @@ import { esc, fmtSize, offlineFrameDoc } from '/view-lib.mjs';
 import { mix } from '/palette.mjs';
 import { PAL, onPalette, catColor, kmStatusC, kmColors } from '/page-palette.mjs';
 import { radialLayout } from '/radial-layout.mjs';
-import { panelIndex, relatedProjects, kpMcpOf } from '/knowledge-panel.mjs';
+import { panelIndex, relatedProjects, kpMcpOf, mcpToolsHtml } from '/knowledge-panel.mjs';
+import { attachMcpCard } from '/mcp-card.mjs';
 import { KP_PAGE, kpProjectHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen, mcpSwitch, mcpSwitchOf } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
@@ -36,7 +37,19 @@ const ctx = () => ({ lay, tree, byKey: idx.byKey, shares: idx.shares, links: idx
   hue: catColor, pal: PAL, mix, statusC: kmStatusC, esc, ago, dl, items: n => `${n} item${n === 1 ? '' : 's'}`,
   age: ms => (ms ? `${ago(ms).replace(' ago', '')} old` : 'no files'), again: false, full: null, mcp: kpMcpOf(mcp, key) });
 
-const renderPanel = () => { $('#pj-panel').innerHTML = kpProjectHtml(ctx(), hub); };
+const renderPanel = () => { $('#pj-panel').innerHTML = kpProjectHtml(ctx(), hub); for (const id of openTools) showTools(id, true); };
+// A server row's tool list inline under it (a click on the row, not on its switch); the ones open stay open when the panel draws again.
+const openTools = new Set();
+function showTools(id, on) {
+  const row = $('#pj-panel').querySelector(`.kp-mcp[data-server="${CSS.escape(id)}"]`), at = row?.nextElementSibling;
+  if (!row) return;
+  const has = at?.classList.contains('mcp-inline');
+  if (has && !on) at.remove();
+  if (!has && on) row.insertAdjacentHTML('afterend', `<div class="mcp-inline">${mcpToolsHtml(esc, mcp?.tools?.[id] ?? null, row.querySelector('.mcp-nm')?.textContent ?? '')}</div>`);
+  row.querySelector('.mcp-nm')?.setAttribute('aria-expanded', String(on));
+  on ? openTools.add(id) : openTools.delete(id);
+}
+attachMcpCard($('#pj-panel'), id => { const s = mcp?.servers?.find(x => x.id === id); return s ? { name: s.name, info: mcp.tools?.[id] ?? null } : null; });
 // A switch button: this project's fresh inventory from the answer, the panel drawn again (its scroll and open sections stay) and the
 // new button given the focus the old one had; a refusal says why.
 async function switchRow(b) {
@@ -52,6 +65,8 @@ async function switchRow(b) {
   $('#pj-panel').querySelector(`[data-${s.kind}="${CSS.escape(s.id)}"] [data-sw]`)?.focus();
 }
 $('#pj-panel').addEventListener('click', e => {
+  const row = e.target.closest('.kp-mcp[data-server]');
+  if (row && !e.target.closest('[data-sw]')) { showTools(row.dataset.server, !openTools.has(row.dataset.server)); return; }
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   const d = b.dataset;

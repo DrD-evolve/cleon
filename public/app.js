@@ -10,6 +10,7 @@ import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject,
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
 import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex, kpMcpOf, mcpSatWhyNot, mcpUsers, mcpCountsText } from '/knowledge-panel.mjs';
+import { attachMcpCard } from '/mcp-card.mjs';
 import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpMcpHtml, kpServerHtml, MCP_SOURCES, mcpSwitch, mcpSwitchOf, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
@@ -3658,6 +3659,8 @@ kpBody.addEventListener('click', e => {
   else if (d.copyPath !== undefined) kpCopyPath(b);
   else if (d.app && hub) pmapOpen(kmProject(hub.t), d.app, b, { toast, opened: pmapOpened });
 });
+// A server's name opens its tools card, on hover or focus (public/mcp-card.mjs).
+attachMcpCard(kpBody, id => { const s = km.mcp?.servers?.find(x => x.id === id); return s ? { name: s.name, info: km.mcp.tools?.[id] ?? null } : null; });
 // A section closed with the preview in it closes the preview.
 kpBody.addEventListener('toggle', e => {
   const g = e.target.dataset?.g;

@@ -792,6 +792,28 @@ svg.flowchart.pipped { height: 144px; }
 .kp-mcp[data-state="off"] .kp-name { color: var(--muted); }
 .kp-mcp .kp-why { font-style: normal; }
 /* The switch: a small outline in the colours of the other controls (off: a button's --line border and the quiet --muted knob; on: the selected view button's accent border and 8% fill; amber for a server not approved yet: its click approves it); the word beside it says which. The button is the hit area, the track (::before) and knob (::after) are drawn inside it, so the row keeps its height. */
+/* an MCP server's tools: the count beside its name, the hover card, and the project page's inline list */
+.mcp-nm { display: inline; padding: 0; border: 0; background: none; color: inherit; font-family: var(--ui); font-size: var(--fs-13); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.mcp-nm:hover { color: var(--accent); }
+.mcp-n { margin-left: 8px; color: var(--muted); font-size: var(--fs-10); white-space: nowrap; }
+.mcp-n b { font-weight: 600; color: var(--working); }
+.mcp-n.none { opacity: .7; }
+.mcp-card { position: fixed; z-index: 60; width: 320px; max-width: calc(100vw - 8px); box-sizing: border-box; background: color-mix(in srgb, var(--surface-2) 97%, transparent); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 24px color-mix(in srgb, var(--shade) 60%, transparent); font-size: var(--fs-11); }
+.mcp-card[hidden] { display: none; }
+.mcp-card-h { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.mcp-card-h b { overflow-wrap: anywhere; }
+.mcp-card-h span { color: var(--muted); font-size: var(--fs-10); white-space: nowrap; }
+.mcp-card-b { max-height: min(55vh, 340px); overflow: auto; padding: 4px 10px 8px; }
+.mcp-g h5 { margin: 8px 0 3px; font: 600 var(--fs-10) var(--ui); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.mcp-g h5 span { font-weight: 400; margin-left: 4px; }
+.mcp-g.chg h5 { color: var(--working); }
+.mcp-g ul { margin: 0; padding: 0; list-style: none; }
+.mcp-g li { padding: 2px 0; }
+.mcp-g li b { font-weight: 500; overflow-wrap: anywhere; }
+.mcp-g li span { display: block; color: var(--muted); font-size: var(--fs-10); overflow-wrap: anywhere; }
+.mcp-seen { margin: 8px 0 0; color: var(--muted); font-size: var(--fs-10); font-style: italic; }
+.mcp-inline { padding: 0 6px 6px 26px; border-left: 1px solid var(--line); margin: 0 0 4px 10px; }
+.kp-mcp[data-server]:has(+ .mcp-inline) { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .mcp-sw { position: relative; align-self: center; flex: none; width: 32px; height: 21px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; --sw: var(--muted); }
 .mcp-sw::before { content: ''; position: absolute; box-sizing: border-box; top: 4px; left: 4px; width: 24px; height: 13px; border: 1px solid var(--sw-off, var(--line)); border-radius: 7px; background: transparent; transition: border-color .15s, background .15s; }
 .mcp-sw::after { content: ''; position: absolute; top: 7px; left: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--sw); transition: transform .15s; }

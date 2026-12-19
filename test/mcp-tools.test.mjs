@@ -1,0 +1,95 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { join } from 'node:path';
+import os from 'node:os';
+import { blank, scanToolLines, scanTools, mcpKey, toolsFor, mergeTools } from '../lib/mcp-tools.mjs';
+
+const delta = (at, names, extra = {}, cwd = 'C:\\dev\\acme-app') => JSON.stringify({ type: 'attachment', timestamp: at, cwd, sessionId: 's1',
+  attachment: { type: 'deferred_tools_delta', addedNames: names, addedLines: ['secret line'], removedNames: [], surfacedNames: names,
+    surfacedDefinitions: Object.entries(extra).map(([name, description]) => ({ name, listing: 'abc', definition: { name, description, input_schema: { type: 'object', secret: 'schema' } } })) } });
+const NONE = /(?!)/;
+
+test('mcpKey normalizes a server name as Claude Code does', () => {
+  assert.equal(mcpKey('acme_global'), 'acme_global');
+  assert.equal(mcpKey('claude.ai Acme Docs'), 'claude_ai_Acme_Docs');
+  assert.equal(mcpKey('claude.ai  Acme (Docs) '), 'claude_ai_Acme_Docs');
+  assert.equal(mcpKey('plugin:acme-plug:srv'), 'plugin_acme-plug_srv');
+});
+
+test('the newest record that offered a server wins, per server, and ties keep the later one', () => {
+  const st = blank();
+  scanToolLines([delta('2026-12-02T10:00:00Z', ['mcp__acme_global__old', 'mcp__other__x', 'CronCreate']),
+    delta('2026-12-03T10:00:00Z', ['mcp__acme_global__new_a', 'mcp__acme_global__new_b']),
+    delta('2026-12-01T10:00:00Z', ['mcp__acme_global__older']),
+    delta('2026-12-03T10:00:00Z', ['mcp__acme_global__tie'])], st, NONE);
+  const m = mergeTools([st]);
+  assert.deepEqual(toolsFor('acme_global', m), { at: Date.parse('2026-12-03T10:00:00Z'), tools: [{ name: 'tie' }] });
+  assert.deepEqual(toolsFor('other', m).tools, [{ name: 'x' }]);
+  assert.equal(toolsFor('acme_none', m), null);
+});
+
+test('a connector and a plugin server are found by their normalized names', () => {
+  const st = blank();
+  scanToolLines([delta('2026-12-03T10:00:00Z', ['mcp__claude_ai_Acme_Docs__read', 'mcp__plugin_p_s__go'])], st, NONE);
+  const m = mergeTools([st]);
+  assert.deepEqual(toolsFor('claude.ai Acme Docs', m).tools, [{ name: 'read' }]);
+  assert.deepEqual(toolsFor('plugin:p:s', m).tools, [{ name: 'go' }]);
+});
+
+test('descriptions are kept by full name, trimmed to 200 characters, newest first', () => {
+  const st = blank();
+  scanToolLines([delta('2026-12-02T10:00:00Z', ['mcp__acme__a'], { mcp__acme__a: 'old text' }),
+    delta('2026-12-03T10:00:00Z', ['mcp__acme__a', 'mcp__acme__b'], { mcp__acme__a: `${'x'.repeat(300)}`, mcp__acme__b: '  hello  ' }),
+    delta('2026-12-01T10:00:00Z', ['mcp__acme__a'], { mcp__acme__a: 'oldest' })], st, NONE);
+  const t = toolsFor('acme', mergeTools([st])).tools;
+  assert.equal(t[0].desc.length, 200);
+  assert.deepEqual(t[1], { name: 'b', desc: 'hello' });
+});
+
+test('malformed lines, other records and an excluded cwd are skipped', () => {
+  const st = blank();
+  scanToolLines(['{"type":"attachment","attachment":{"type":"deferred_tools_delta"', 'not json "deferred_tools_delta"', JSON.stringify({ type: 'user', text: 'deferred_tools_delta' }),
+    delta('2026-12-03T10:00:00Z', ['mcp__acme_hidden__x'], {}, 'C:\\dev\\acme-secret'), delta('2026-12-03T10:00:00Z', ['mcp__acme_ok__x'])], st, /acme-secret/);
+  const m = mergeTools([st]);
+  assert.equal(toolsFor('acme_hidden', m), null);
+  assert.deepEqual(toolsFor('acme_ok', m).tools, [{ name: 'x' }]);
+});
+
+test('the kept state holds names, descriptions and times only', () => {
+  const st = blank();
+  scanToolLines([delta('2026-12-03T10:00:00Z', ['mcp__acme__a'], { mcp__acme__a: 'does a' })], st, NONE);
+  const text = JSON.stringify(st);
+  for (const s of ['secret', 'schema', 'abc', 'C:', 's1', 'acme-app']) assert.ok(!text.includes(s), s);
+});
+
+test('scanTools reads only what a transcript gained, skips excluded paths and never opens them', async () => {
+  const tmp = mkdtempSync(join(os.tmpdir(), 'cleon-tools-'));
+  try {
+    const mk = (d, f) => { mkdirSync(join(tmp, d), { recursive: true }); return join(tmp, d, f); };
+    const a = mk('acme-app', 'one.jsonl'), hidden = mk('acme-secret', 'two.jsonl');
+    writeFileSync(a, `${delta('2026-12-03T10:00:00Z', ['mcp__acme__a'])}\n`);
+    writeFileSync(hidden, `${delta('2026-12-04T10:00:00Z', ['mcp__acme_hidden__a'])}\n`);
+    const opened = [];
+    const io = async (p, m) => { opened.push(p); return open(p, m); };
+    let t = 0;
+    const state = new Map(), args = { dir: tmp, exclude: /acme-secret/, now: () => t, state, open: io };
+    let m = await scanTools(args);
+    assert.deepEqual(toolsFor('acme', m).tools, [{ name: 'a' }]);
+    assert.equal(toolsFor('acme_hidden', m), null);
+    assert.deepEqual(opened, [a], 'the excluded transcript is never opened');
+    t = 40_000; // nothing changed: statted, not opened
+    await scanTools(args);
+    assert.equal(opened.length, 1);
+    appendFileSync(a, `${delta('2026-12-05T10:00:00Z', ['mcp__acme__a', 'mcp__acme__b'])}\n{"half`);
+    t = 50_000; // within 30 s of the last read: the old answer
+    assert.equal(toolsFor('acme', await scanTools(args)).tools.length, 1);
+    t = 80_000;
+    m = await scanTools(args);
+    assert.deepEqual(toolsFor('acme', m).tools, [{ name: 'a' }, { name: 'b' }]);
+    appendFileSync(a, `":1}\n${delta('2026-12-06T10:00:00Z', ['mcp__acme__c'])}\n`); // the unfinished line is read again, whole
+    t = 200_000;
+    assert.deepEqual(toolsFor('acme', await scanTools(args)).tools, [{ name: 'c' }]);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});

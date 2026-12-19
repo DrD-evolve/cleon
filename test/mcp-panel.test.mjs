@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as K from '../public/knowledge-panel.mjs';
-import { kpMcpOf, bringsText, whereText, mcpApproveText, mcpSatWhyNot, mcpWhyNot, MCP_NOT_TRUSTED } from '../public/knowledge-panel.mjs';
+import { tidyTool, toolKind, toolGroups, toolCounts, mcpToolsHtml, mcpCardHtml, cardPlace, MCP_NOT_SEEN, kpMcpOf, bringsText, whereText, mcpApproveText, mcpSatWhyNot, mcpWhyNot, MCP_NOT_TRUSTED } from '../public/knowledge-panel.mjs';
 
 // project-panel.mjs imports the page's absolute '/…' modules, so node can't load it: its markup is pinned by reading the source.
 const panel = await readFile(new URL('../public/project-panel.mjs', import.meta.url), 'utf8');
@@ -14,7 +14,7 @@ const all = { servers: [], plugins: [{ id: 'acme-p@mkt', name: 'acme-p', brings:
 test('kpMcpOf is undefined until the answer is in, empty for a project it does not list', () => {
   assert.equal(kpMcpOf(null, 'tools/acme-app'), undefined);
   assert.equal(kpMcpOf({ failed: true }, 'tools/acme-app'), null, 'a failed read is not still loading');
-  assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], recorded: false, trusted: true, brings: { 'acme-p@mkt': all.plugins[0].brings } });
+  assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], recorded: false, trusted: true, brings: { 'acme-p@mkt': all.plugins[0].brings }, tools: {} });
   assert.equal(kpMcpOf({ ...all, projects: { 'tools/acme-app': { servers: [], plugins: [], recorded: true } } }, 'tools/acme-app').recorded, true);
   assert.equal(kpMcpOf(all, 'tools/acme-app').servers[0].name, 'acme');
 });
@@ -136,4 +136,86 @@ test('the reason for a policy row, in the helper the map click shares; mcpUsers 
   const all = { projects: { 'tools/acme-app': { servers: [{ id: 'managed:acme_corp', name: 'acme_corp', source: 'managed', state: 'on', policy: 'managed' }] } } };
   assert.equal(K.mcpUsers(all, 'managed:acme_corp').rows[0].policy, 'managed');
   assert.match(app, /mcpSatWhyNot\(row, inv\.recorded, inv\.trusted !== false\)/, 'the map click passes the whole row, so its policy');
+});
+
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const T = (...names) => ({ at: Date.parse('2026-12-03T10:00:00Z'), tools: names.map(n => (typeof n === 'string' ? { name: n } : n)) });
+
+test('kpMcpOf carries the answer\'s tools by server id', () => {
+  const tools = { 'global:acme': T('get_thing') };
+  assert.deepEqual(kpMcpOf({ ...all, tools }, 'tools/acme-app').tools, tools);
+});
+
+test('tidyTool splits snake_case and camelCase and drops the server\'s own prefix', () => {
+  assert.equal(tidyTool('addOrEditJiraIssueComment', 'claude.ai Atlassian'), 'add or edit jira issue comment');
+  assert.equal(tidyTool('merge_pull_request', 'bitbucket'), 'merge pull request');
+  assert.equal(tidyTool('executeRead', 'x'), 'execute read');
+  assert.equal(tidyTool('jira_get_issue', 'acme-jira'), 'get issue');
+  assert.equal(tidyTool('acme_get_issue', 'plugin:p:acme'), 'get issue');
+  assert.equal(tidyTool('sf_query', 'salesforce'), 'query');
+  assert.equal(tidyTool('get_issue', 'acme'), 'get issue', 'a verb is never dropped as a prefix');
+  assert.equal(tidyTool('acme', 'acme'), 'acme', 'the only word stays');
+});
+
+test('toolKind judges by the first word, and execute by its second', () => {
+  const k = n => toolKind(tidyTool(n, 'acme'));
+  assert.equal(k('addOrEditJiraIssueComment'), 'change');
+  assert.equal(k('create_thing'), 'change');
+  assert.equal(k('executeRead'), 'read');
+  assert.equal(k('executeWrite'), 'change');
+  assert.equal(k('executeDestructive'), 'change');
+  assert.equal(k('get_thing'), 'read');
+  assert.equal(k('search_docs'), 'read');
+  assert.equal(k('run_query'), 'other');
+  assert.equal(k('merge_pull_request'), 'change');
+});
+
+test('toolGroups sorts into changes, reads and other, and toolCounts counts them', () => {
+  const info = T('run_query', 'get_b', 'delete_x', 'get_a', { name: 'update_y', desc: 'Updates y' });
+  const g = toolGroups(info, 'acme');
+  assert.deepEqual(g.changes.map(t => t.tidy), ['delete x', 'update y']);
+  assert.equal(g.changes[1].desc, 'Updates y');
+  assert.deepEqual(g.reads.map(t => t.tidy), ['get a', 'get b']);
+  assert.deepEqual(g.other.map(t => t.tidy), ['run query']);
+  assert.deepEqual(toolCounts(info, 'acme'), { n: 5, changes: 2 });
+  assert.equal(toolCounts(null, 'acme'), null);
+});
+
+test('the card lists Changes, Reads, then Other, escaped, with when it was seen', () => {
+  const html = mcpCardHtml(esc, 'ac<me>', T('run_query', 'get_a', { name: 'create_<b>', desc: '<img src=x onerror=1> Makes it' }), 'acme');
+  assert.ok(html.includes('ac&lt;me&gt;') && html.includes('3 tools \u00b7 1 change things'));
+  assert.ok(html.indexOf('Changes things') < html.indexOf('Reads') && html.indexOf('Reads') < html.indexOf('Other'));
+  assert.ok(html.includes("title=\"Judged from the tool's name\""));
+  assert.ok(!html.includes('<img') && !html.includes('<b>') && html.includes('&lt;img src=x onerror=1&gt;'));
+  assert.ok(html.includes('Seen in a session on 2026-12-03'));
+});
+
+test('the card says when no session has loaded the server, and leaves empty groups out', () => {
+  assert.ok(mcpCardHtml(esc, 'acme', null, 'acme').includes(MCP_NOT_SEEN));
+  assert.equal(MCP_NOT_SEEN, 'Tools not seen yet: no session has loaded this server.');
+  const only = mcpToolsHtml(esc, T('get_a'), 'acme');
+  assert.ok(only.includes('Reads') && !only.includes('Changes things') && !only.includes('Other'));
+});
+
+test('cardPlace puts the card under the name, flips left at the right edge and stays in the window', () => {
+  const a = { left: 100, right: 160, top: 50, bottom: 70 };
+  assert.deepEqual(cardPlace(a, { w: 300, h: 200 }, { w: 1000, h: 800 }), { left: 100, top: 74, flip: false });
+  assert.deepEqual(cardPlace({ left: 800, right: 900, top: 50, bottom: 70 }, { w: 300, h: 200 }, { w: 1000, h: 800 }), { left: 496, top: 74, flip: true });
+  assert.equal(cardPlace({ ...a, top: 700, bottom: 720 }, { w: 300, h: 200 }, { w: 1000, h: 800 }).top, 596);
+  assert.equal(cardPlace({ left: 10, right: 20, top: 0, bottom: 10 }, { w: 300, h: 200 }, { w: 200, h: 800 }).left, 4);
+});
+
+test('the panel draws N \u00b7 M beside a server name, a focusable name, and the page toggles the list inline', async () => {
+  assert.match(panel, /class="mcp-nm" data-tools="\$\{esc\(s\.id\)\}"/);
+  assert.match(panel, /mcpCountHtml\(/);
+  assert.match(panel, /export const mcpCountHtml = /);
+  assert.match(panel, /class="mcp-n"/);
+  const card = await readFile(new URL('../public/mcp-card.mjs', import.meta.url), 'utf8');
+  assert.match(card, /export function attachMcpCard/);
+  assert.match(card, /'Escape'/);
+  assert.match(card, /aria-describedby/);
+  const proj = await readFile(new URL('../public/project.mjs', import.meta.url), 'utf8');
+  assert.match(proj, /attachMcpCard\(/);
+  assert.match(proj, /mcp-inline/);
+  assert.match(app, /attachMcpCard\(kpBody/);
 });

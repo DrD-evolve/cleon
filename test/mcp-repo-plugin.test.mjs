@@ -191,3 +191,15 @@ test('no step of a repo plugin path may be a link, and MC_EXCLUDE applies to its
   const r = projectInventory(await readSources({ home: t3.home, project: t3.project, exclude: excludePattern('.mcp.json') }), t3.project);
   assert.deepEqual([r.plugins.length, r.servers.length], [1, 0], 'the plugin is listed, its excluded .mcp.json is not read');
 });
+
+test('/api/mcp keeps the repo plugins of a project 30 s, like its other reads', async () => {
+  const t = setup(), st = sharedState();
+  let at = 1_000_000;
+  const read = () => readInventory({ home: t.home, projects: [t.project], exclude: NONE }, {}, st, () => at);
+  assert.equal((await read()).projects[t.project.key].plugins.length, 1);
+  put(join(t.path, '.claude', 'skills', 'zed', '.claude-plugin', 'plugin.json'), { name: 'zed' });
+  at += 29_000;
+  assert.equal((await read()).projects[t.project.key].plugins.length, 1);
+  at += 2_000;
+  assert.equal((await read()).projects[t.project.key].plugins.length, 2);
+});

@@ -150,7 +150,7 @@ export const mcpCountsText = ({ n, on }) => `used by ${n} project${n === 1 ? '' 
 // Why a server's switch can't be used, or '': a row kept in ~/.claude.json is switched in this project's entry there, which Claude makes
 // the first time it runs in the folder (lib/mcp-switch.mjs never creates one).
 // A repo's .mcp.json server in a folder Claude Code doesn't trust can't be approved from the project's own settings (it ignores them there).
-export const MCP_NOT_TRUSTED = "This folder is not trusted: Claude Code ignores this project's .mcp.json approvals here. Start Claude there once and accept the trust dialog.";
+export const MCP_NOT_TRUSTED = "This folder is not trusted: Claude Code ignores this project's .mcp.json approvals here. Accept the trust dialog when Claude starts here, or, inside a trusted folder where none shows, approve the server in ~/.claude/settings.json.";
 export const mcpWhyNot = (source, recorded, trusted = true) => (source === 'mcpjson' ? (trusted === false ? MCP_NOT_TRUSTED : '')
   : !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');
 // What approving a repo's .mcp.json server does, said before it is done: its name only (never its command, url or env).

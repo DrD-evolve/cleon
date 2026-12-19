@@ -7,14 +7,14 @@ import os from 'node:os';
 // An acme-* tree and home of its own, set before the server's modules read their settings (see mcp-route.test.mjs), so
 // nothing here reads or writes this machine's ~/.claude.json.
 const tmp = mkdtempSync(join(os.tmpdir(), 'cleon-mcpsw-'));
-const root = join(tmp, 'dev'), proj = join(root, 'tools', 'acme-app'), bare = join(root, 'tools', 'acme-bare'), hidden = join(root, 'tools', 'acme-secret');
+const root = join(tmp, 'dev'), proj = join(root, 'tools', 'acme-app'), bare = join(root, 'tools', 'acme-bare'), hidden = join(root, 'tools', 'acme-secret'), tru = join(root, 'tools', 'acme-tru');
 const put = (p, o) => { mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, typeof o === 'string' ? o : JSON.stringify(o)); };
 const fwd = p => p.replace(/\\/g, '/');
-for (const p of [proj, bare, hidden]) put(join(p, 'README.md'), '# acme');
+for (const p of [proj, bare, hidden, tru]) put(join(p, 'README.md'), '# acme');
 put(join(hidden, '.mcp.json'), { mcpServers: { acme_hidden_server: {} } });
-for (const p of [proj, bare]) put(join(p, '.mcp.json'), { mcpServers: { acme_repo: { command: 'acme-cmd' } } });
+for (const p of [proj, bare, tru]) put(join(p, '.mcp.json'), { mcpServers: { acme_repo: { command: 'acme-cmd' } } });
 const CJ = join(tmp, '.claude.json');
-const cj0 = `{\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n  "projects": {\n    ${JSON.stringify(fwd(root))}: {\n      "hasTrustDialogAccepted": true\n    },\n    ${JSON.stringify(fwd(proj))}: {\n      "hasTrustDialogAccepted": true,\n      "mcpServers": {}\n    }\n  }\n}\n`;
+const cj0 = `{\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n  "projects": {\n    ${JSON.stringify(fwd(tru))}: {\n      "hasTrustDialogAccepted": true\n    },\n    ${JSON.stringify(fwd(proj))}: {\n      "hasTrustDialogAccepted": true,\n      "mcpServers": {}\n    }\n  }\n}\n`;
 put(CJ, cj0);
 
 Object.assign(process.env, {
@@ -70,22 +70,22 @@ test('a server is switched off and on for one project, and the answer is that pr
 });
 
 test('a .mcp.json server is approved by its switch, and an unknown id or a bad body is refused', async () => {
-  const on = await post({ project: 'tools/acme-bare', kind: 'server', id: 'mcpjson:acme_repo', on: true });
+  const on = await post({ project: 'tools/acme-tru', kind: 'server', id: 'mcpjson:acme_repo', on: true });
   assert.equal(on.status, 200);
   assert.equal((await on.json()).project.servers[0].state, 'on');
-  assert.deepEqual(JSON.parse(readFileSync(join(bare, '.claude', 'settings.local.json'), 'utf8')), { enabledMcpjsonServers: ['acme_repo'] });
-  assert.equal((await post({ project: 'tools/acme-bare', kind: 'server', id: 'global:acme_nope', on: false })).status, 404);
-  assert.equal((await post({ project: 'tools/acme-bare', kind: 'server', id: 'mcpjson:acme_repo', on: 'off' })).status, 400);
-  const r = await post({ project: 'tools/acme-bare', kind: 'plugin', id: 'acme-nope@mkt', on: false });
+  assert.deepEqual(JSON.parse(readFileSync(join(tru, '.claude', 'settings.local.json'), 'utf8')), { enabledMcpjsonServers: ['acme_repo'] });
+  assert.equal((await post({ project: 'tools/acme-tru', kind: 'server', id: 'global:acme_nope', on: false })).status, 404);
+  assert.equal((await post({ project: 'tools/acme-tru', kind: 'server', id: 'mcpjson:acme_repo', on: 'off' })).status, 400);
+  const r = await post({ project: 'tools/acme-tru', kind: 'plugin', id: 'acme-nope@mkt', on: false });
   assert.deepEqual([r.status, (await r.json()).reason], [404, "Not one of this project's plugins"]);
 });
 
 test('no command, argument, url, env or header of a .mcp.json server is in /api/mcp or in a switch answer', async () => {
   const secrets = ['acme-secret-cmd-9f3', 'acme-secret-arg-77', 'https://acme-mcp.example.invalid/v1', 'acme-tok-0123456789abcdef', 'ACME_TOKEN', 'acme-hdr-value'];
-  put(join(bare, '.mcp.json'), { mcpServers: { acme_repo: { command: secrets[0], args: [secrets[1]], url: secrets[2], env: { ACME_TOKEN: secrets[3] }, headers: { authorization: secrets[5] } } } });
+  put(join(tru, '.mcp.json'), { mcpServers: { acme_repo: { command: secrets[0], args: [secrets[1]], url: secrets[2], env: { ACME_TOKEN: secrets[3] }, headers: { authorization: secrets[5] } } } });
   const get = await (await fetch(`${BASE}/api/mcp`)).text();
-  const off = await (await post({ project: 'tools/acme-bare', kind: 'server', id: 'mcpjson:acme_repo', on: false })).text();
-  const on = await (await post({ project: 'tools/acme-bare', kind: 'server', id: 'mcpjson:acme_repo', on: true })).text();
+  const off = await (await post({ project: 'tools/acme-tru', kind: 'server', id: 'mcpjson:acme_repo', on: false })).text();
+  const on = await (await post({ project: 'tools/acme-tru', kind: 'server', id: 'mcpjson:acme_repo', on: true })).text();
   assert.ok(get.includes('acme_repo') && JSON.parse(off).ok && JSON.parse(on).ok);
   for (const s of secrets) for (const text of [get, off, on]) assert.ok(!text.includes(s), s);
 });

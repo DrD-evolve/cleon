@@ -319,14 +319,16 @@ test('in an untrusted folder user settings still approve and reject; the entry\'
   assert.deepEqual(states(projectInventory(picked({}, { mcpJson: ['acme_x'], userSettings: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A })), ['acme_x=on']);
 });
 
-test('an entry for a folder above counts as trust; a sibling or a name prefix does not', () => {
-  const cj = pickClaudeJson({ projects: { [join(tmp, 'dev')]: { hasTrustDialogAccepted: true }, [join(tmp, 'dev2')]: {} } });
-  assert.equal(trustedFolder(cj, A), true);
-  assert.equal(trustedFolder(cj, join(tmp, 'dev')), true);
-  assert.equal(trustedFolder(cj, join(tmp, 'dev3', 'x')), false);
-  assert.equal(trustedFolder(pickClaudeJson({ projects: { [join(tmp, 'de')]: { hasTrustDialogAccepted: true } } }), A), false);
+// Under a trusted folder Claude Code shows no trust dialog, but a folder without a trusted entry of its own is "not explicitly
+// trusted" and its project approvals are gated (/mcp: "Pending approval"), whether it has no entry or one set to false.
+test('only the folder\'s own entry trusts it: a trusted folder above, a sibling or a name prefix does not', () => {
+  const parent = join(tmp, 'dev'), cj = pickClaudeJson({ projects: { [parent]: { hasTrustDialogAccepted: true }, [B]: { hasTrustDialogAccepted: false } } });
+  assert.equal(trustedFolder(cj, parent), true);
+  assert.equal(trustedFolder(cj, A), false, 'no entry of its own under a trusted folder');
+  assert.equal(trustedFolder(cj, B), false, 'its own entry says false under a trusted folder');
+  assert.equal(trustedFolder(cj, join(tmp, 'dev2')), false);
   assert.equal(trustedFolder(null, A), false);
-  assert.equal(projectInventory({ ...picked({}), claudeJson: cj, mcpJson: ['acme_ok'], settings: pickSettings({ enabledMcpjsonServers: ['acme_ok'] }) }, { path: A }).servers[0].state, 'on');
+  for (const P of [A, B]) assert.equal(projectInventory({ ...picked({}), claudeJson: cj, mcpJson: ['acme_ok'], settingsLocal: pickSettings({ enabledMcpjsonServers: ['acme_ok'] }) }, { path: P }).servers[0].state, 'pending');
 });
 
 test('the pick keeps the trust flag as a boolean only', () => {

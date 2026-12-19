@@ -879,3 +879,30 @@ test('hideExcludedProjects: a meeting subject naming an excluded project is repl
   const same = { ...plan, meetings: plan.meetings.slice(1) };
   assert.equal(hideExcludedProjects(same, pat), same, 'nothing matches: the same plan');
 });
+
+// A locked box on a task MC_EXCLUDE hides is not carried into a Replan: its time is not sent as busy and its title and id never reach the prompt.
+const PAT = /[\\/]acme-secret[\\/]/i;
+const hiddenItem = item(31, { title: 'Fix the acme-secret build' });
+
+test('runPlanner: a locked box whose tasks are all hidden is not sent, not kept and not held', async () => {
+  const calls = [];
+  const saved = savedPlan([lk('b2', 13, 20, 14, 10, { itemId: hiddenItem.id }), lk('b3', 15, 0, 15, 30, { itemId: 'linear:ACME-9' })], { items: [item(9, { title: 'Shown task' }), hiddenItem] });
+  const next = await runPlanner({ state: withPlan(saved), candidates: { items: [item(2)], opportunities: [] }, hours: HOURS, now: NOW, exclude: PAT, run: stubRun(okEnvelope(reply([])), calls) });
+  const prompt = calls[0].prompt;
+  assert.ok(!/acme-secret/i.test(prompt) && !prompt.includes('ACME-31'), 'neither its title nor its id is sent');
+  assert.ok(!prompt.includes('13:20') && !prompt.includes('14:10'), 'its time is not sent as busy');
+  assert.match(prompt, /15:00-15:30/, 'a shown locked box still is');
+  assert.deepEqual(next.plan.boxes.map(b => b.id), ['b3']);
+  assert.deepEqual(next.plan.items.map(i => i.id).sort(), ['linear:ACME-2', 'linear:ACME-9']);
+});
+
+test('runPlanner: a locked box with one hidden task of two is carried with its times only, the hidden task staying in it', async () => {
+  const calls = [];
+  const saved = savedPlan([lk('b2', 13, 20, 14, 10, { itemId: 'linear:ACME-9', itemIds: ['linear:ACME-9', hiddenItem.id] })], { items: [item(9, { title: 'Shown task' }), hiddenItem] });
+  const next = await runPlanner({ state: withPlan(saved), candidates: { items: [item(2)], opportunities: [] }, hours: HOURS, now: NOW, exclude: PAT, run: stubRun(okEnvelope(reply([])), calls) });
+  const prompt = calls[0].prompt;
+  assert.ok(!/acme-secret/i.test(prompt) && !prompt.includes('ACME-31'), 'the hidden task is not sent');
+  assert.match(prompt, /13:20-14:10/);
+  assert.deepEqual(next.plan.boxes.map(b => [b.id, b.itemIds]), [['b2', ['linear:ACME-9', hiddenItem.id]]]);
+  assert.ok(next.plan.items.some(i => i.id === hiddenItem.id), 'the hidden task stays in the saved plan');
+});

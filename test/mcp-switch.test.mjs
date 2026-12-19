@@ -1,6 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, rmdirSync } from 'node:fs';
 import { readFile, stat, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
@@ -227,6 +227,65 @@ test('a settings file another writer created meanwhile is not overwritten', asyn
   const r = await t.sw({ kind: 'plugin', id: 'acme-plug@acme-market', on: false }, racing);
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(JSON.parse(t.loc()), { theme: 'dark', enabledPlugins: { 'acme-plug@acme-market': false } });
+});
+
+// Claude Code locks ~/.claude.json with an empty folder beside it (<file>.lock) around each save and waits while it exists.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const claudeSaves = f => writeFileSync(f, readFileSync(f, 'utf8').replace('{', '{\n  "claudeSaved": 1,'));
+
+test('a ~/.claude.json switch waits while Claude holds its lock, then lands on top of Claude\'s save', async () => {
+  const t = setup(), lock = t.cjFile + '.lock';
+  mkdirSync(lock);
+  const before = t.cj();
+  const p = t.sw({ kind: 'server', id: 'global:acme_global', on: false });
+  await sleep(150);
+  assert.equal(t.cj(), before, 'nothing written while the lock is held');
+  claudeSaves(t.cjFile);
+  rmdirSync(lock);
+  const r = await p;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const o = JSON.parse(t.cj());
+  assert.equal(o.claudeSaved, 1, 'the save made under the lock was read, not overwritten');
+  assert.deepEqual(o.projects[t.path.replace(/\\/g, '/')].disabledMcpServers, ['acme_global']);
+  assert.equal(existsSync(lock), false, 'the switch let go of the lock');
+});
+
+test('the lock is held across the rename, so Claude cannot start a save in between', async () => {
+  const t = setup(), lock = t.cjFile + '.lock';
+  let got = null;
+  const fs = { rename: async (a, b) => {
+    try { mkdirSync(lock); got = 'made'; rmdirSync(lock); } catch (e) { got = e.code; }
+    return rename(a, b);
+  } };
+  const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false }, fs);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(got, 'EEXIST', 'Claude\'s own mkdir of the lock fails during the rename');
+  assert.equal(existsSync(lock), false);
+  mkdirSync(lock); claudeSaves(t.cjFile); rmdirSync(lock);
+  const o = JSON.parse(t.cj());
+  assert.equal(o.claudeSaved, 1);
+  assert.deepEqual(o.projects[t.path.replace(/\\/g, '/')].disabledMcpServers, ['acme_global']);
+});
+
+test('a lock that stays held is waited on, then refused with 409 and nothing written; the lock is not broken', async () => {
+  const t = setup(), lock = t.cjFile + '.lock';
+  mkdirSync(lock);
+  const before = t.cj();
+  const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false }, { lockWait: 200 });
+  assert.deepEqual([r.ok, r.status], [false, 409]);
+  assert.match(r.reason, /nothing written/);
+  assert.equal(t.cj(), before);
+  assert.equal(existsSync(lock), true, 'another process\'s lock is left alone');
+  rmdirSync(lock);
+});
+
+test('a plugin switch writes settings.local.json and is not held up by the ~/.claude.json lock', async () => {
+  const t = setup({ plugin: true }), lock = t.cjFile + '.lock';
+  mkdirSync(lock);
+  const r = await t.sw({ kind: 'plugin', id: 'acme-plug@acme-market', on: false }, { lockWait: 200 });
+  rmdirSync(lock);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(JSON.parse(t.loc()).enabledPlugins['acme-plug@acme-market'], false);
 });
 
 test('switches at once are done one at a time, none losing another', async () => {

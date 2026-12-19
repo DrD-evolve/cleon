@@ -2632,7 +2632,7 @@ function kmDraw() {
   const f = kmFocus(), d = km.dim, sub = kmSubject();
   kmDrawBackground(sub);
   kmDrawRings();
-  const tags = kmDrawTags(sub, kmFanBoxes(sub)); // under the content, so they never hide a hub; labels keep clear of them, and they of the fan's names
+  const tags = kmDrawTags(sub, [...kmFanBoxes(sub), ...kmChosenBox()]); // under the content, so they never hide a hub; labels keep clear of them, and they of the fan's names
   kmDrawSpokes(f, d, sub);
   kmDrawRimLines(f, d, sub);
   kmDrawLinkLines(f, sub);
@@ -3020,7 +3020,7 @@ function kmDrawTags(sub, avoid) {
 // The MCP orbit: every server any project sees as a small diamond round a ring past the frame (faint), and, for the
 // project forward, a line from its hub to each of its servers there (solid green on, dashed red off, dashed amber not
 // approved) and the same servers as diamonds round its hub. Nothing is drawn for a hub that isn't forward. A hover names a
-// diamond; a click on one round the hub (`sat`) switches that server for the project, one on the orbit does nothing.
+// diamond; a click on one round the hub (`sat`) switches that server for the project, one on the orbit chooses that server (kp.server): lines to the hubs that list it.
 const KM_MCP_SRC = { global: 'accent', local: 'working', mcpjson: 'working', plugin: 'cat3', cloud: 'cat2' }, KM_MCP_STATE = { on: 'ok', off: 'danger', pending: 'working' };
 function kmDiamond(x, y, s, color, alpha, hollow) {
   if (!hollow) { kmMark('diamond', x, y, s, color, alpha); return; }
@@ -3028,6 +3028,14 @@ function kmDiamond(x, y, s, color, alpha, hollow) {
   ctx.globalAlpha = kmClamp(alpha, 0, 1); ctx.strokeStyle = color; ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.moveTo(x, y - s * 1.25); ctx.lineTo(x + s * 1.25, y); ctx.lineTo(x, y + s * 1.25); ctx.lineTo(x - s * 1.25, y); ctx.closePath(); ctx.stroke();
   ctx.globalAlpha = 1;
+}
+// The chosen orbit server's spot, as a box the rings' names keep off: MCP ORBIT moves to the bottom rather than cover its name.
+function kmChosenBox() {
+  const list = km.mcp?.servers, i = kp.server ? list?.findIndex(s => s.id === kp.server) ?? -1 : -1;
+  if (i < 0) return [];
+  const [cx, cy] = kmToS(0, 0), R = kmOrbitR() * km.cam.k, a = -Math.PI / 2 + 2 * Math.PI * i / list.length;
+  const x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R;
+  return [{ x0: x - 12, y0: y - 12, x1: x + 12, y1: y + 12 }];
 }
 function kmDrawMcp(sub) {
   const list = km.mcp?.servers, n = list?.length;
@@ -3040,10 +3048,10 @@ function kmDrawMcp(sub) {
   const picked = kp.server, pickedUsers = picked ? mcpUsers(km.mcp, picked).rows : [];
   list.forEach((s, i) => {
     const a = -Math.PI / 2 + 2 * Math.PI * i / n, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, own = mine.get(s.id);
-    if (x < -30 || x > W + 30 || y < -30 || y > H + 30) return;
     const col = PAL[KM_MCP_SRC[s.source]] ?? PAL.muted2, chosen = s.id === picked;
     if (chosen) {
-      // Chosen: a line to each project that lists it, solid when on, dashed when off or not approved.
+      // Chosen: a line to each project that lists it, solid when on, dashed when off or not approved (drawn even when the
+      // diamond is off screen, zoomed in, as the hubs it reaches may not be).
       for (const u of pickedUsers) {
         const hi = km.byKey.get(u.key), uh = hi !== undefined && lay.hubs[hi];
         if (!uh) continue;
@@ -3053,6 +3061,7 @@ function kmDrawMcp(sub) {
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ux, uy); ctx.stroke(); ctx.restore();
       }
     }
+    if (x < -30 || x > W + 30 || y < -30 || y > H + 30) return;
     if (own) {
       const sc = PAL[KM_MCP_STATE[own.state]] ?? PAL.muted2;
       ctx.save(); ctx.lineWidth = 1.2; ctx.strokeStyle = kmRgba(sc, 0.6 * L);
@@ -3313,7 +3322,7 @@ async function kmLoad(refresh) {
     if (km.home) km.cam = kmHomeCam();
     kmRequest();
     kpRelayout();
-  } else if (pruned && !kp.sel && !kp.file) kpRender();
+  } else if (pruned && !kp.sel && !kp.file && !kp.server) kpRender();
   if (mcpNew) { if (km.home && km.lay) km.cam = kmHomeCam(); kmRequest(); if (kp.server && !km.mcp?.servers?.some(x => x.id === kp.server)) kpServerBack(); else kpMcpRefresh(); }
 }
 // Switch one server or plugin of one project (a key of /api/mcp): the answer is that project's fresh inventory, drawn in place

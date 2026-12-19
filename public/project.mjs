@@ -8,7 +8,7 @@ import { esc, fmtSize, offlineFrameDoc } from '/view-lib.mjs';
 import { mix } from '/palette.mjs';
 import { PAL, onPalette, catColor, kmStatusC, kmColors } from '/page-palette.mjs';
 import { radialLayout } from '/radial-layout.mjs';
-import { panelIndex, relatedProjects } from '/knowledge-panel.mjs';
+import { panelIndex, relatedProjects, kpMcpOf } from '/knowledge-panel.mjs';
 import { KP_PAGE, kpProjectHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
@@ -30,11 +30,11 @@ function toast(text, bad, ms = 3500) {
 
 // The panel's state, as the board keeps it for the side panel.
 const kp = { open: new Set(), shown: new Map(), lists: new Map(), relAll: false };
-let tree, lay, idx, projects = [], hub = null;
+let tree, lay, idx, projects = [], hub = null, mcp = null; // mcp: /api/mcp's answer for every project
 const project = t => projects.find(p => p.path === t.path) ?? { name: t.name, category: t.category, path: t.path };
 const ctx = () => ({ lay, tree, byKey: idx.byKey, shares: idx.shares, links: idx.links, hubRim: idx.hubRim, kp, project,
   hue: catColor, pal: PAL, mix, statusC: kmStatusC, esc, ago, dl, items: n => `${n} item${n === 1 ? '' : 's'}`,
-  age: ms => (ms ? `${ago(ms).replace(' ago', '')} old` : 'no files'), again: false, full: null });
+  age: ms => (ms ? `${ago(ms).replace(' ago', '')} old` : 'no files'), again: false, full: null, mcp: kpMcpOf(mcp, key) });
 
 const renderPanel = () => { $('#pj-panel').innerHTML = kpProjectHtml(ctx(), hub); };
 $('#pj-panel').addEventListener('click', e => {
@@ -241,9 +241,10 @@ const NO_READINESS = 'Archive readiness is not available.';
 /* ---------- Load ---------- */
 // The same two reads the board makes (/api/knowledge as cached, never ?refresh=1, and /api/projects); no rebuild, no model.
 async function init() {
-  const [k, p] = await Promise.all([getJson('/api/knowledge'), getJson('/api/projects')]);
+  const [k, p, m] = await Promise.all([getJson('/api/knowledge'), getJson('/api/projects'), getJson('/api/mcp')]);
   if (!k?.tree) { $('#pj-name').textContent = 'Cleon is not answering'; $('#pj-ready').textContent = NO_READINESS; return; }
   projects = Array.isArray(p) ? p : [];
+  mcp = m?.projects ? m : null;
   tree = k.tree; lay = radialLayout(tree); idx = panelIndex(lay, tree);
   hub = lay.hubs.find(h => h.key === key) ?? null;
   if (!hub) {

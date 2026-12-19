@@ -127,3 +127,19 @@ export function panelIndex(lay, tree) {
     .sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, KM_LINKS));
   return { byId, byKey, hubRim, how, shares, links, hubLinks };
 }
+
+// Pure: one project's MCP servers and plugins from the /api/mcp answer, in the shape the side panel draws from:
+// { servers, plugins, brings } with brings by plugin id. Undefined while that answer isn't in (null).
+export function kpMcpOf(all, key) {
+  if (!all) return undefined;
+  const mine = all.projects?.[key];
+  return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])) };
+}
+// Pure: what a plugin brings in words ('3 skills · 5 agents · hooks', zeros left out), 'nothing found' for none or unknown.
+export function bringsText(b) {
+  const parts = b ? [['skill', b.skills], ['agent', b.agents], ['command', b.commands]].filter(([, n]) => n > 0).map(([w, n]) => `${n} ${w}${n === 1 ? '' : 's'}`) : [];
+  if (b?.hooks) parts.push('hooks');
+  return parts.length ? parts.join(' · ') : 'nothing found';
+}
+// Pure: where a plugin's on/off is set.
+export const whereText = setIn => (setIn === 'user' ? 'from your settings, all projects' : setIn === 'project' || setIn === 'local' ? 'set for this project' : 'not enabled');

@@ -9,8 +9,8 @@ import { defaultPlacement, clampRect, clampRects, dragRect, resizeRect, readFloa
 import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject, boxItems, pairable, putMode, MAX_TASKS, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
-import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex } from '/knowledge-panel.mjs';
-import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
+import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex, kpMcpOf } from '/knowledge-panel.mjs';
+import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpMcpHtml, MCP_SOURCES, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2426,6 +2426,7 @@ const km = {
   cam: { x: 0, y: 0, k: 1 }, home: true, hist: [], anim: null, flash: null, raf: 0, last: 0,
   hover: null, dim: 0, hits: [], labels: [], widths: new Map(), glows: new Map(), hex: null, tested: null, // the camera the pointer was last tested at
   lift: 0, pickId: null, fan: null, fanBoxes: [], // the selected project's coming forward (0-1), its tree id while it eases out, its fan, and its names' boxes
+  mcp: null, mcpJson: '', // /api/mcp's answer for every project, and its text (to see a change)
   flew: false, // a fly began in this task (kmRoom)
   ptr: { x: 0, y: 0, in: false, down: false, drag: false, sx: 0, sy: 0, lx: 0, ly: 0 }, dragged: false, active: false,
 };
@@ -2441,7 +2442,10 @@ function kmProject(t) {
 function kmIndex() { Object.assign(km, panelIndex(km.lay, km.tree)); }
 
 // The camera: world point (x, y) at the canvas's middle, k pixels per world unit. Home fits the whole map.
-const kmHomeCam = () => ({ x: 0, y: 0, k: Math.max(0.05, Math.min(km.W, km.H) / (2 * (km.lay?.extent ?? 400))) });
+// The MCP orbit: a ring past the frame holding every server any project sees; home widens to fit it.
+const kmOrbitR = () => km.lay.rings.frame + 36;
+const kmExtent = () => (km.lay && km.mcp?.servers?.length ? Math.max(km.lay.extent, kmOrbitR() + 40) : km.lay?.extent ?? 400);
+const kmHomeCam = () => ({ x: 0, y: 0, k: Math.max(0.05, Math.min(km.W, km.H) / (2 * kmExtent())) });
 const kmLimits = () => { const h = kmHomeCam().k; return [h * 0.6, Math.max(16, h * 40)]; };
 const kmToS = (x, y) => [(x - km.cam.x) * km.cam.k + km.W / 2, (y - km.cam.y) * km.cam.k + km.H / 2];
 const kmToW = (sx, sy) => [(sx - km.W / 2) / km.cam.k + km.cam.x, (sy - km.H / 2) / km.cam.k + km.cam.y];
@@ -2634,6 +2638,7 @@ function kmDraw() {
   kmDrawLinkLines(f, sub);
   kmDrawItems(f, d, sub);
   kmDrawRim(f, d, sub);
+  kmDrawMcp(sub);
   const names = kmDrawFan(sub); // the selected project's documents, under its hub; their names are kept clear of too
   km.fanBoxes = names; // and what's muted under them doesn't take the pointer (kmHitAt)
   const hubs = kmDrawHubs(f, d, sub); // labels keep off the sector hubs and the centre too
@@ -2999,6 +3004,7 @@ function kmDrawTags(sub, avoid) {
   ring('PROJECTS', (lay.rings.hub - 12) * k, PAL.accent);
   ring('DOCUMENTS', lay.rings.doc * k, PAL.muted2);
   ring('VAULT & NOTES', (lay.rings.rim - 6) * k, KM_SRC.vault[0]);
+  if (km.mcp?.servers?.length) ring('MCP ORBIT', kmOrbitR() * k, PAL.accent);
   const sized = tags.map(t => ({ ...t, ...kmTagSize(t.text) }));
   const out = [];
   for (const t of placeTags(sized, avoid, { width: km.W, height: km.H })) {
@@ -3007,6 +3013,51 @@ function kmDrawTags(sub, avoid) {
     out.push(t.box);
   }
   return out;
+}
+// The MCP orbit: every server any project sees as a small diamond round a ring past the frame (faint), and, for the
+// project forward, a line from its hub to each of its servers there (solid green on, dashed red off, dashed amber not
+// approved) and the same servers as diamonds round its hub. Nothing is drawn for a hub that isn't forward. Read-only: a
+// hover names a diamond, a click does nothing.
+const KM_MCP_SRC = { global: 'accent', local: 'working', mcpjson: 'working', cloud: 'cat2' }, KM_MCP_STATE = { on: 'ok', off: 'danger', pending: 'working' };
+function kmDiamond(x, y, s, color, alpha, hollow) {
+  if (!hollow) { kmMark('diamond', x, y, s, color, alpha); return; }
+  const ctx = km.ctx;
+  ctx.globalAlpha = kmClamp(alpha, 0, 1); ctx.strokeStyle = color; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(x, y - s * 1.25); ctx.lineTo(x + s * 1.25, y); ctx.lineTo(x, y + s * 1.25); ctx.lineTo(x - s * 1.25, y); ctx.closePath(); ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+function kmDrawMcp(sub) {
+  const list = km.mcp?.servers, n = list?.length;
+  if (!n) return;
+  const { ctx, lay, W, H } = km, k = km.cam.k, [cx, cy] = kmToS(0, 0), R = kmOrbitR() * k, L = sub?.lift ?? 0;
+  ctx.lineWidth = 1; ctx.strokeStyle = kmRgba(PAL.accent, 0.14); ctx.setLineDash([3, 6]);
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+  const hub = sub ? lay.hubs[sub.hub] : null, mine = new Map((hub ? km.mcp.projects[hub.key]?.servers ?? [] : []).map(s => [s.id, s]));
+  const [hx, hy] = hub ? kmToS(hub.x, hub.y) : [0, 0];
+  list.forEach((s, i) => {
+    const a = -Math.PI / 2 + 2 * Math.PI * i / n, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, own = mine.get(s.id);
+    if (x < -30 || x > W + 30 || y < -30 || y > H + 30) return;
+    const col = PAL[KM_MCP_SRC[s.source]] ?? PAL.muted2;
+    if (own) {
+      const sc = PAL[KM_MCP_STATE[own.state]] ?? PAL.muted2;
+      ctx.save(); ctx.lineWidth = 1.2; ctx.strokeStyle = kmRgba(sc, 0.6 * L);
+      if (own.state !== 'on') ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(x, y); ctx.stroke(); ctx.restore();
+    }
+    kmDiamond(x, y, 3, col, own ? 1 : 0.35, own?.state === 'off');
+    km.hits.push({ type: 'mcp', i: s.id, id: s.id, x, y, r: 6 });
+    if (own) {
+      const cos = Math.cos(a), sin = Math.sin(a), off = 10;
+      kmLabel(0.35, [{ t: s.name, c: col }], 11, 500, L * 0.9, [{ x: x + cos * off, y: y + sin * off, align: cos >= 0 ? 'left' : 'right', base: 'middle' }, ...kmBeside(x, y, off)], null);
+    }
+  });
+  if (!hub || !mine.size) return;
+  const mark = [...mine.values()], r = kmLiftR(Math.max(hub.r * k, 2.6), L) + 3.5 + 5 + 9;
+  mark.forEach((s, i) => {
+    const a = -Math.PI / 2 + 2 * Math.PI * i / mark.length, x = hx + Math.cos(a) * r, y = hy + Math.sin(a) * r, c = PAL[KM_MCP_STATE[s.state]] ?? PAL.muted2;
+    kmDiamond(x, y, 3.2, c, L, s.state !== 'on');
+    km.hits.push({ type: 'mcp', i: s.id, id: s.id, x, y, r: 6 });
+  });
 }
 // A pulse where a search hit or a recent project landed: on a document's hit, where the document is in its project's
 // fan once that project is forward.
@@ -3073,6 +3124,12 @@ function kmTipHtml(h) {
     return `<b>${esc(t.name)}</b><div class="m">${esc(hub.t.name)} · ${esc(KM_GROUP[it.group] ?? it.group)}</div>`
       + `<div class="m">${esc(kmAge(t.mtime))}${t.versions?.length > 1 ? ` · ${t.versions.length} versions` : ''}${t.status ? ` · ${esc(t.status)}` : ''}${t.draft ? ' · draft' : ''}</div>`;
   }
+  if (h.type === 'mcp') {
+    const s = km.mcp?.servers.find(x => x.id === h.id), sub = kmSubject(), mine = sub && km.mcp.projects[lay.hubs[sub.hub].key]?.servers.find(x => x.id === h.id);
+    if (!s) return '';
+    return `<b>${esc(s.name)}</b><div class="m">MCP server · ${esc(MCP_SOURCES.find(([id]) => id === s.source)?.[1] ?? s.source)}</div>`
+      + (mine ? `<div class="m">${esc(lay.hubs[sub.hub].t.name)}: ${mine.state === 'pending' ? 'not approved' : esc(mine.state)}</div>` : '');
+  }
   const r = lay.rim[h.i], t = r.t, head = `<b>${esc(t.name)}</b><div class="m">${esc(KM_SRC[t.src]?.[1] ?? t.src)} · ${esc(t.topic)} · ${esc(kmAge(t.mtime))}</div>`;
   if (r.uncharted) return `${head}<div>Orbits no project: nothing names it or links to it.</div>`;
   const os = t.orbits ?? [], clip = s => (s && s.length > 90 ? `${s.slice(0, 89)}…` : s ?? '');
@@ -3098,7 +3155,7 @@ function kmSetHover(h) {
 // the selected project when it orbits that one, else of the first project it orbits. The centre (MC_ROOT's CLAUDE.md)
 // and a rim item that orbits nothing show on their own.
 function kmClick(h) {
-  if (!h) return;
+  if (!h || h.type === 'mcp') return; // the MCP orbit is read-only
   const { lay } = km;
   if (h.type === 'centre') {
     if (!km.tree?.file) { toast(`No CLAUDE.md at ${km.root} in the index (missing, a link, or MC_EXCLUDE matches it)`, true); return; }
@@ -3218,7 +3275,7 @@ function kmInit() {
 }
 
 async function kmLoad(refresh) {
-  const d = await api(`/api/knowledge${refresh ? '?refresh=1' : ''}`);
+  const [d, m] = await Promise.all([api(`/api/knowledge${refresh ? '?refresh=1' : ''}`), api('/api/mcp')]);
   if (!d?.tree) return; // server unreachable (stopping or restarting): keep what's shown
   km.root = d.root;
   $('#km-count').textContent = `${d.tree.count} project${d.tree.count === 1 ? '' : 's'} in ${d.root}`;
@@ -3226,6 +3283,8 @@ async function kmLoad(refresh) {
   // Recently opened keeps only projects still on the map: one removed, or that MC_EXCLUDE now matches, drops out.
   const live = liveRecents(pmapRecent, d.tree), pruned = live.length !== pmapRecent.length || live.some((r, i) => r !== pmapRecent[i]);
   if (pruned) pmapSaveRecent(live);
+  const mcpText = m?.projects ? JSON.stringify(m) : '', mcpNew = mcpText && mcpText !== km.mcpJson; // kept as it was when the read failed
+  if (mcpNew) { km.mcp = m; km.mcpJson = mcpText; }
   const shape = JSON.stringify(d.tree);
   if (shape !== km.shape) {
     // A rescan keeps the camera; only the whole map refits.
@@ -3237,6 +3296,14 @@ async function kmLoad(refresh) {
     kmRequest();
     kpRelayout();
   } else if (pruned && !kp.sel && !kp.file) kpRender();
+  if (mcpNew) { if (km.home && km.lay) km.cam = kmHomeCam(); kmRequest(); kpMcpRefresh(); }
+}
+// The MCP groups drawn again in place, so the panel's scroll and open sections stay.
+function kpMcpRefresh() {
+  const secs = kpBody.querySelector('.kp-secs');
+  if (!secs || !km.lay?.hubs[kpHubIndex()]) return;
+  for (const el of secs.querySelectorAll('[data-mcpg]')) el.remove();
+  secs.insertAdjacentHTML('beforeend', kpMcpHtml(kpCtx()));
 }
 // The read in flight, shared: a project chosen in the command bar waits on the panel's own load, not a second one.
 let kmLoading = null;
@@ -3358,7 +3425,7 @@ const kp = { sel: null, file: null, open: new Set(), shown: new Map(), lists: ne
 const kpHubIndex = () => (kp.sel ? km.byId.get(kp.sel)?.hub : undefined);
 // What the shared renderers (project-panel.mjs) draw from, built each time so the colours are the theme's now.
 const kpCtx = () => ({ lay: km.lay, tree: km.tree, byKey: km.byKey, shares: km.shares, links: km.links, hubRim: km.hubRim, kp, project: kmProject,
-  hue: kmHue, pal: PAL, mix: kmMix, statusC: kmStatusC, esc, ago, dl, items: kmItems, age: kmAge, again: true, full: kpFullUrl() });
+  hue: kmHue, pal: PAL, mix: kmMix, statusC: kmStatusC, esc, ago, dl, items: kmItems, age: kmAge, again: true, full: kpFullUrl(), mcp: kpMcpOf(km.mcp, km.lay?.hubs[kpHubIndex()]?.key) });
 // The selected project's own page: its key is how a belt item's orbits name it (category/name).
 const kpFullUrl = () => { const h = km.lay?.hubs[kpHubIndex()]; return h ? `/project?key=${encodeURIComponent(h.key)}` : null; };
 

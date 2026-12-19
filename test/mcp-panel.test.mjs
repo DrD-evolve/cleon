@@ -1,0 +1,44 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { kpMcpOf, bringsText, whereText } from '../public/knowledge-panel.mjs';
+
+// project-panel.mjs imports the page's absolute '/…' modules, so node can't load it: its markup is pinned by reading the source.
+const panel = await readFile(new URL('../public/project-panel.mjs', import.meta.url), 'utf8');
+const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+
+const all = { servers: [], plugins: [{ id: 'acme-p@mkt', name: 'acme-p', brings: { skills: 3, agents: 0, commands: 1, hooks: true } }],
+  projects: { 'tools/acme-app': { servers: [{ id: 'global:acme', name: 'acme', source: 'global', state: 'on' }], plugins: [{ id: 'acme-p@mkt', on: true, setIn: 'user' }] } } };
+
+test('kpMcpOf is undefined until the answer is in, empty for a project it does not list', () => {
+  assert.equal(kpMcpOf(null, 'tools/acme-app'), undefined);
+  assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], brings: { 'acme-p@mkt': all.plugins[0].brings } });
+  assert.equal(kpMcpOf(all, 'tools/acme-app').servers[0].name, 'acme');
+});
+
+test('bringsText leaves zeros out and says so when nothing was found', () => {
+  assert.equal(bringsText(all.plugins[0].brings), '3 skills · 1 command · hooks');
+  assert.equal(bringsText({ skills: 1, agents: 5, commands: 0, hooks: false }), '1 skill · 5 agents');
+  assert.equal(bringsText(null), 'nothing found');
+  assert.equal(bringsText({ skills: 0, agents: 0, commands: 0, hooks: false }), 'nothing found');
+});
+
+test('whereText says where a plugin is set', () => {
+  assert.equal(whereText('user'), 'from your settings, all projects');
+  assert.equal(whereText('project'), 'set for this project');
+  assert.equal(whereText('local'), 'set for this project');
+  assert.equal(whereText(null), 'not enabled');
+});
+
+test('the panel escapes every name and the groups are not document sections; the map ignores a click on the orbit', () => {
+  const html = panel.slice(panel.indexOf('export function kpMcpHtml'), panel.indexOf('// The related projects'));
+  assert.ok(html.includes('esc(s.name)') && html.includes('esc(s.id)') && html.includes('esc(p.id)') && html.includes('esc(name)'));
+  assert.ok(!/KP_SECTIONS\s*=\s*\[[^\]]*mcp/.test(panel));
+  assert.match(app, /function kmClick\(h\) \{\n  if \(!h \|\| h\.type === 'mcp'\) return;/);
+});
+
+test('the group counts come from the number of servers and plugins, not the rows (which include topic headers)', () => {
+  const html = panel.slice(panel.indexOf('export function kpMcpHtml'), panel.indexOf('// The related projects'));
+  assert.ok(!html.includes('rows.length'));
+  assert.ok(html.includes('${on}/${total}') && html.includes('list.length)') && html.includes("(mcp?.plugins ?? []).length)"));
+});

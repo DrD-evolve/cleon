@@ -8,10 +8,11 @@
 //   hue(i)       a sector's colour;  pal, mix, statusC  the palette's colours and helpers (page-palette.mjs)
 //   esc, ago, dl, items(n), age(ms)   the page's text helpers
 //   again        whether the title is a "choose again" button (the side panel's)
+//   mcp          this project's MCP servers and plugins (kpMcpOf in knowledge-panel.mjs); undefined until they are read
 //   full         the project page's address, for the side panel's "Full view" link; null on the page itself
 // Every name, title, topic and why is set escaped: vault pages and memory notes are untrusted text.
 import { KM_SRC, KM_HOW, PMAP_STATE, pmapState } from '/page-palette.mjs';
-import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder } from '/knowledge-panel.mjs';
+import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder, bringsText, whereText } from '/knowledge-panel.mjs';
 
 export const KM_GROUP = { docs: 'Docs & decisions', comms: 'Comms & meetings', outputs: 'Outputs', memory: 'Claude memory' };
 export const KP_PAGE = 25, KP_RELATED = 5;
@@ -46,7 +47,37 @@ export function kpProjectHtml(ctx, hub) {
     + (ctx.full ? `<a class="kp-full" href="${esc(ctx.full)}" target="_blank" rel="noopener" title="Open this project in its own page, with its file tree">⤢ Full view</a>` : '') + '</div></div>'
     + `<h4 class="kp-h">Related projects <span>${related.length}</span></h4>`
     + (related.length ? `<div class="kp-relwrap">${kpRelHtml(ctx, hub, related)}</div>` : '<p class="kp-note">No vault page or memory note orbits it and another project, and none of its documents links to one or is linked from one.</p>')
-    + `<h4 class="kp-h">What it holds</h4><div class="kp-secs">${KP_SECTIONS.map(([g, label]) => kpSectionHtml(ctx, hub, g, label)).join('')}</div>`;
+    + `<h4 class="kp-h">What it holds</h4><div class="kp-secs">${KP_SECTIONS.map(([g, label]) => kpSectionHtml(ctx, hub, g, label)).join('')}${kpMcpHtml(ctx)}</div>`;
+}
+// The MCP servers and plugins groups, after the document groups (same markup, but their rows are not documents: no kp.lists
+// entry, no "show more"). Each carries data-mcpg so a redraw can swap both without redrawing the panel.
+export const MCP_SOURCES = [['global', 'All projects'], ['local', 'This project only'], ['mcpjson', "Repo's .mcp.json"], ['cloud', 'claude.ai']];
+const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not approved', 'working'] };
+export function kpMcpHtml(ctx) {
+  const { esc, kp, pal, mcp } = ctx, group = (g, glyph, label, rows, on, total) => {
+    const head = `<span class="kp-g">${glyph}</span><span>${label}</span>`;
+    if (!mcp) return `<div class="kp-sec kp-none" data-mcpg="${g}">${head}<b>…</b></div>`;
+    if (!total) return `<div class="kp-sec kp-none" data-mcpg="${g}">${head}<b>0</b></div>`;
+    return `<details class="kp-sec" data-g="${g}" data-mcpg="${g}"${kp.open.has(g) ? ' open' : ''}><summary>${head}<b>${on}/${total}</b></summary><div class="kp-list" data-g="${g}">${rows.join('')}</div></details>`;
+  };
+  const servers = [], list = mcp?.servers ?? [];
+  for (const [src, label] of MCP_SOURCES) {
+    const mine = list.filter(s => s.source === src);
+    if (!mine.length) continue;
+    servers.push(`<div class="kp-topic"><span>${label}</span><span>${mine.length}</span></div>`);
+    for (const s of mine) {
+      const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off;
+      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span></div>`);
+    }
+  }
+  const plugins = (mcp?.plugins ?? []).map(p => {
+    const name = p.id.split('@')[0];
+    return `<div class="kp-mcp" data-plugin="${esc(p.id)}" data-state="${p.on ? 'on' : 'off'}"><span class="kp-g">⬢</span><span class="kp-name">${esc(name)}</span>`
+      + `<span class="kp-chip" style="color:${p.on ? pal.ok : pal.muted2}">${p.on ? 'on' : 'off'}</span>`
+      + `<span class="kp-why">${esc(bringsText(mcp.brings[p.id]))} · ${esc(whereText(p.setIn))}</span></div>`;
+  });
+  return group('mcp', '◆', 'MCP servers', servers, list.filter(s => s.state === 'on').length, list.length)
+    + group('plugins', '⬢', 'Plugins', plugins, (mcp?.plugins ?? []).filter(p => p.on).length, (mcp?.plugins ?? []).length);
 }
 // The related projects, the top KP_RELATED or all of them, then the button that shows all or fewer, so every project
 // the header counts is reachable.

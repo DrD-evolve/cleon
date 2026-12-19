@@ -787,6 +787,10 @@ svg.flowchart.pipped { height: 144px; }
 .kp-row .kp-chips, .kp-why { grid-column: 2 / -1; }
 .kp-why { color: var(--muted); font-size: var(--fs-10); font-style: italic; }
 .kp-more { margin: 4px 4px 2px; border-style: dashed; }
+/* An MCP server or plugin row (not a document: nothing to open). */
+.kp-mcp { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 1px 8px; align-items: baseline; padding: 4px; }
+.kp-mcp[data-state="off"] .kp-name { color: var(--muted); }
+.kp-mcp .kp-why { font-style: normal; }
 /* A preview: the viewer (viewer.mjs) in a box of its own; an HTML or PDF frame gets a fixed height. */
 .kp-pv { padding: 2px 4px 8px 22px; }
 .kp-pv .tile-body { padding: 8px 10px; max-height: min(520px, 65vh); border: 1px solid var(--line); background: color-mix(in srgb, var(--shade) 35%, transparent); }

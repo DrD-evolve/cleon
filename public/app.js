@@ -3292,7 +3292,7 @@ function kmInit() {
     if ($('#drawer')?.classList.contains('open')) return;
     if (!kpBack()) kmBack();
   }, true);
-  $('#km-home').onclick = () => { if (kp.sel) kpClear(); kmGoHome(); }; // the whole map, with nothing forward
+  $('#km-home').onclick = () => { if (kp.sel || kp.server) kpClear(); kmGoHome(); }; // the whole map, with nothing forward
   kmLegend();
   // Label widths measured before the web font arrived are the fallback font's: measure again once it has.
   const remeasure = () => { km.widths.clear(); km.fan = null; kmRequest(); };

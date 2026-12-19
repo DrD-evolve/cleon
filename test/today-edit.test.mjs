@@ -377,3 +377,59 @@ test('a hand-edited itemIds (empty, repeated, or leaving out itemId) never place
   const dup = takeItem({ ...multi(), boxes: [{ ...at, itemId: 'linear:R-1', itemIds: ['linear:R-1', 'linear:R-1'] }] }, 'b1', 'linear:R-1');
   assert.deepEqual([dup.plan.boxes[0].itemId, dup.plan.boxes[0].source], [null, 'cleared'], 'a repeated id is one task: taking it clears the box');
 });
+
+// A task MC_EXCLUDE hides is not on the page: an edit on a box never changes or drops what the page did not show.
+const PAT = /[\\/]acme-secret[\\/]/i;
+const narrow = () => {
+  const t = timed(), ready = (n, title) => ({ id: `linear:ACME-${n}`, source: 'linear', kind: 'ready', title });
+  const bx = (id, h, ids) => ({ id, kind: 'work', itemId: ids[0], ...(ids.length > 1 ? { itemIds: ids } : {}), start: at(H(h)), end: at(H(h + 1)), source: 'linear', why: 'ok', by: 'you', locked: true });
+  return { ...t, items: [ready(1, 'One'), ready(2, 'Two'), ready(3, 'Three'), ready(7, 'Fix the acme-secret build'), ready(8, 'Ship the acme-secret fix')],
+    boxes: [bx('n1', 12, ['linear:ACME-1', 'linear:ACME-7']), bx('h1', 15, ['linear:ACME-7']), bx('h2', 16, ['linear:ACME-7', 'linear:ACME-8']),
+      { id: 'e1', kind: 'work', itemId: null, start: at(H(8)), end: at(H(9)), source: 'cleared', why: '' }] };
+};
+
+test('clear and remove on a box that also holds a hidden task take out only the shown ones; the hidden one stays, locked', () => {
+  const p = narrow(), before = structuredClone(p);
+  const c = clearBox(p, 'n1', DAY, PAT);
+  assert.equal(c.ok, true);
+  const nb = c.plan.boxes.find(b => b.id === 'n1');
+  assert.deepEqual([nb.itemId, nb.by, nb.locked, 'itemIds' in nb], ['linear:ACME-7', 'you', true, false]);
+  assert.equal(c.plan.edited, true);
+  const r = removeBox(p, 'n1', DAY, PAT);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.plan.boxes.find(b => b.id === 'n1').itemId, 'linear:ACME-7');
+  assert.deepEqual(p, before, 'the input plan is not changed');
+  const three = { ...p, items: [...p.items, { id: 'linear:ACME-9', source: 'linear', kind: 'ready', title: 'Nine' }], boxes: [{ ...p.boxes[0], itemIds: ['linear:ACME-1', 'linear:ACME-7', 'linear:ACME-8'] }] };
+  const t = clearBox(three, 'n1', DAY, PAT);
+  assert.deepEqual([t.plan.boxes[0].itemId, t.plan.boxes[0].itemIds], ['linear:ACME-7', ['linear:ACME-7', 'linear:ACME-8']], 'itemIds when 2+ hidden remain');
+});
+
+test('a box whose tasks are all hidden is not a box the page shows: put, clear, take, move and remove answer 404', () => {
+  const p = narrow();
+  for (const id of ['h1', 'h2']) {
+    refused(putItem(p, id, 'linear:ACME-3', DAY, PAT), 404, /no such box/);
+    refused(clearBox(p, id, DAY, PAT), 404, /no such box/);
+    refused(takeItem(p, id, 'linear:ACME-7', DAY, PAT), 404, /no such box/);
+    refused(removeBox(p, id, DAY, PAT), 404, /no such box/);
+    refused(moveBox(p, id, H(9), H(10), ctx({ exclude: PAT })), 404, /no such box/);
+  }
+});
+
+test('a hidden item id is not an item the page offers: put and add answer 404, and take answers 404 for a task it does not show', () => {
+  const p = narrow();
+  refused(putItem(p, 'e1', 'linear:ACME-7', DAY, PAT), 404, /no such item/);
+  refused(addBox(p, { start: H(9), end: H(10), item: 'linear:ACME-7' }, ctx({ exclude: PAT })), 404, /no such item/);
+  refused(takeItem(p, 'n1', 'linear:ACME-7', DAY, PAT), 404, /no such task/);
+  assert.equal(takeItem(p, 'n1', 'linear:ACME-1', DAY, PAT).ok, true, 'a shown task still comes out');
+});
+
+test('with an exclude that matches nothing the edits behave as before', () => {
+  const p = narrow(), none = /^$a/;
+  assert.equal(putItem(p, 'e1', 'linear:ACME-3', DAY, none).ok, true);
+  assert.equal(addBox(p, { start: H(9), end: H(10), item: 'linear:ACME-3' }, ctx({ exclude: none })).ok, true);
+  assert.equal(takeItem(p, 'h2', 'linear:ACME-8', DAY, none).ok, true);
+  assert.equal(moveBox(p, 'h1', H(9), H(10), ctx({ exclude: none })).ok, true);
+  const c = clearBox(p, 'n1', DAY, none).plan.boxes.find(b => b.id === 'n1');
+  assert.deepEqual([c.itemId, c.source, 'locked' in c], [null, 'cleared', false]);
+  assert.equal(removeBox(p, 'h1', DAY, none).plan.boxes.some(b => b.id === 'h1'), false);
+});

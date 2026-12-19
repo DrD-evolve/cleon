@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import * as K from '../public/knowledge-panel.mjs';
 import { kpMcpOf, bringsText, whereText, mcpApproveText, mcpSatWhyNot, mcpWhyNot, MCP_NOT_TRUSTED } from '../public/knowledge-panel.mjs';
 
 // project-panel.mjs imports the page's absolute '/…' modules, so node can't load it: its markup is pinned by reading the source.
@@ -105,4 +106,34 @@ test('kpMcpOf carries trusted (absent counts as trusted), and the not-trusted re
   assert.match(mcpSatWhyNot(pending, true, true), /^Approving lets Claude start acme_repo/);
   assert.equal(mcpWhyNot('global', true, false), '', 'only a .mcp.json row depends on trust');
   assert.match(mcpWhyNot('global', false, false), /no record of this folder/);
+});
+
+test('a row set by policy has a disabled switch with the reason, and a row policy may block keeps its switch with a note', async () => {
+  const { kpMcpHtml, kpServerHtml, MCP_SOURCES } = await loadPanel();
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const servers = [{ id: 'managed:acme_corp', name: 'acme_corp', source: 'managed', state: 'on', policy: 'managed' }, { id: 'mcpjson:acme_no', name: 'acme_no', source: 'mcpjson', state: 'off', policy: 'forced' },
+    { id: 'global:acme_cmd', name: 'acme_cmd', source: 'global', state: 'on', policy: 'unknown' }];
+  const html = kpMcpHtml({ esc, kp: { open: new Set(['mcp', 'plugins']) }, pal: {}, mcp: { servers, plugins: [{ id: 'acme-p@mkt', on: false, setIn: 'managed', policy: true }], brings: {}, recorded: true } });
+  const row = id => html.match(new RegExp(`<div class="kp-mcp" data-(?:server|plugin)="${id}".*?</div>`))[0];
+  for (const id of ['managed:acme_corp', 'mcpjson:acme_no', 'acme-p@mkt']) assert.ok(/role="switch"[^>]* disabled/.test(row(id)) && row(id).includes(esc(K.MCP_POLICY)), id);
+  assert.ok(!/ disabled/.test(row('global:acme_cmd')), 'an unknown one is not disabled');
+  assert.ok(row('global:acme_cmd').includes(esc(K.MCP_POLICY_UNKNOWN)));
+  assert.ok(html.includes('Set by policy</span>') && html.indexOf('Set by policy') < html.indexOf('All projects'), 'the group comes first');
+  assert.equal(MCP_SOURCES[0][0], 'managed');
+  const srv = kpServerHtml({ esc, pal: {} }, servers[0], { rows: [{ key: 'x/a', name: 'acme_corp', source: 'managed', state: 'on', policy: 'managed', recorded: true, trusted: true, n: 1 }], n: 1, on: 1 }, new Map());
+  assert.ok(/role="switch"[^>]* disabled/.test(srv) && srv.includes(esc(K.MCP_POLICY)));
+});
+
+test('the reason for a policy row, in the helper the map click shares; mcpUsers carries policy; a plugin set in managed says so', () => {
+  assert.equal(K.MCP_POLICY, "Set by policy: your organization's managed settings decide this.");
+  assert.equal(K.mcpWhyNot('managed', true, true, 'managed'), K.MCP_POLICY);
+  assert.equal(K.mcpWhyNot('mcpjson', true, true, 'forced'), K.MCP_POLICY);
+  assert.equal(K.mcpWhyNot('global', true, true, 'unknown'), '');
+  assert.equal(K.mcpSatWhyNot({ source: 'managed', state: 'on', name: 'acme_corp', policy: 'managed' }, true, true), K.MCP_POLICY);
+  assert.equal(K.mcpPluginWhyNot('managed'), K.MCP_POLICY);
+  assert.equal(K.mcpPluginWhyNot('user'), '');
+  assert.equal(K.whereText('managed'), 'set by policy');
+  const all = { projects: { 'tools/acme-app': { servers: [{ id: 'managed:acme_corp', name: 'acme_corp', source: 'managed', state: 'on', policy: 'managed' }] } } };
+  assert.equal(K.mcpUsers(all, 'managed:acme_corp').rows[0].policy, 'managed');
+  assert.match(app, /mcpSatWhyNot\(row, inv\.recorded, inv\.trusted !== false\)/, 'the map click passes the whole row, so its policy');
 });

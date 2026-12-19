@@ -16,7 +16,7 @@ const put = (p, text) => { mkdirSync(join(p, '..'), { recursive: true }); writeF
 const rd = f => readFileSync(f, 'utf8');
 
 // A home (with a ~/.claude.json laid out the way Claude writes it, 2-space indent) and a project in it.
-function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings, plugin, market } = {}) {
+function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings, plugin, market, managed } = {}) {
   const dir = join(top, `t${++seq}`), home = join(dir, 'home'), path = join(dir, 'acme-app'), fwd = path.replace(/\\/g, '/');
   const cjFile = join(home, '.claude.json'), localFile = join(path, '.claude', 'settings.local.json');
   mkdirSync(path, { recursive: true });
@@ -26,6 +26,8 @@ function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings,
   if (local !== undefined) put(localFile, local);
   if (shared) put(join(path, '.claude', 'settings.json'), shared);
   if (userSettings) put(join(home, '.claude', 'settings.json'), userSettings);
+  const managedDir = managed ? join(dir, 'managed') : undefined; // a managed folder of the test's own, as { 'managed-settings.json': {...}, 'managed-mcp.json': {...} }
+  for (const [f, o] of Object.entries(managed ?? {})) put(join(managedDir, f), o);
   if (plugin) {
     const plug = join(home, '.claude', 'plugins', 'cache', 'acme-plug');
     put(join(plug, '.mcp.json'), { mcpServers: { web: { command: 'acme-cmd' } } });
@@ -33,8 +35,8 @@ function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings,
   }
   if (market !== undefined) put(join(home, '.claude', 'plugins', 'marketplaces', 'acme-market', '.claude-plugin', 'marketplace.json'), { name: 'acme-market', plugins: [{ name: 'acme-plug', source: './acme-plug', defaultEnabled: market }] });
   const project = { key: `tools/acme-app-${seq}`, path };
-  const sw = (o, fs) => switchMcp({ home, exclude: NONE, project, ...o }, fs);
-  const inv = async () => projectInventory(await readSources({ home, project, exclude: NONE }), project);
+  const sw = (o, fs) => switchMcp({ home, exclude: NONE, project, managedDir, ...o }, fs);
+  const inv = async () => projectInventory(await readSources({ home, project, exclude: NONE, managedDir }), project);
   return { home, path, project, cjFile, localFile, sw, inv, cj: () => rd(cjFile), loc: () => rd(localFile) };
 }
 const row = (r, id) => r.project.servers.find(s => s.id === id)?.state;
@@ -399,4 +401,37 @@ test('a plugin its marketplace turns off by default: reads off, on writes true, 
   const off = await t.sw({ kind: 'plugin', id, on: false });
   assert.deepEqual(off.project.plugins, [{ id, on: false, setIn: null }]);
   assert.equal('enabledPlugins' in JSON.parse(t.loc()), false, 'no enabledPlugins entry is left');
+});
+
+test('a row the managed settings decide is refused with 409 and nothing written: a managed server, a forced-off repo server, a managed plugin', async () => {
+  const t = setup({ plugin: true, managed: { 'managed-settings.json': { disabledMcpjsonServers: ['acme_repo'], enabledPlugins: { 'acme-plug@acme-market': true } }, 'managed-mcp.json': { mcpServers: { acme_corp: { command: 'acme-cmd' } } } } });
+  const before = t.cj();
+  // managed-mcp.json is exclusive, so look at the rows that remain: the managed one only, and the plugin (a plugin switch is not a server)
+  assert.deepEqual((await t.inv()).servers.map(s => s.id), ['managed:acme_corp']);
+  const m = await t.sw({ kind: 'server', id: 'managed:acme_corp', on: false });
+  assert.deepEqual([m.ok, m.status], [false, 409]);
+  assert.equal(m.reason, "Set by policy: your organization's managed settings decide this; nothing written.");
+  const p = await t.sw({ kind: 'plugin', id: 'acme-plug@acme-market', on: false });
+  assert.deepEqual([p.ok, p.status], [false, 409]);
+  assert.match(p.reason, /^Set by policy/);
+  assert.equal(t.cj(), before);
+  assert.equal(existsSync(t.localFile), false);
+  const f = setup({ managed: { 'managed-settings.json': { disabledMcpjsonServers: ['acme_repo'] } } });
+  const forced = await f.sw({ kind: 'server', id: 'mcpjson:acme_repo', on: true });
+  assert.deepEqual([forced.ok, forced.status], [false, 409]);
+  assert.match(forced.reason, /^Set by policy/);
+  assert.equal(existsSync(f.localFile), false);
+});
+
+test('a server the policy hides is refused with 409, not found as 404, and nothing is written', async () => {
+  const t = setup({ managed: { 'managed-settings.json': { deniedMcpServers: [{ serverName: 'acme_global' }], allowedMcpServers: [{ serverName: 'acme_global' }, { serverName: 'acme_local' }] } } });
+  const before = t.cj();
+  const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false });
+  assert.deepEqual([r.ok, r.status], [false, 409]);
+  assert.equal(r.reason, "Blocked by policy: your organization's managed settings or an allow/deny list hide this server; nothing written.");
+  assert.equal((await t.sw({ kind: 'server', id: 'mcpjson:acme_repo', on: true })).status, 409, 'left out of the allowlist');
+  assert.equal((await t.sw({ kind: 'server', id: 'global:acme_nope', on: false })).status, 404, 'a name that never existed is still not found');
+  assert.equal(t.cj(), before);
+  assert.equal(existsSync(t.localFile), false);
+  assert.equal((await t.sw({ kind: 'server', id: 'local:acme_local', on: false })).ok, true, 'a server the policy leaves alone still switches');
 });

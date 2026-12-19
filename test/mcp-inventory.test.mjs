@@ -73,6 +73,12 @@ test('the connector record reaches the page as names only: no url, no token', ()
   assert.ok(!out.includes('acme-token-123'));
 });
 
+test('a connector entry that is a URL or too long to be a name is dropped, in the record and in the disabled list', () => {
+  const bad = ['claude.ai https://acme.example/mcp', 'claude.ai acme?token=acme-123', `claude.ai ${'x'.repeat(100)}`];
+  const r = projectInventory(picked({ claudeAiMcpEverConnected: ['claude.ai Acme Docs', ...bad], projects: { [A]: { disabledMcpServers: bad } } }), { path: A });
+  assert.deepEqual(r.servers.map(s => s.name), ['claude.ai Acme Docs']);
+});
+
 test('approval is read from the settings layers too: enabledMcpjsonServers and enableAllProjectMcpServers', () => {
   const mj = ['acme_a', 'acme_b'];
   const one = projectInventory(picked({}, { mcpJson: mj, settingsLocal: pickSettings({ enabledMcpjsonServers: ['acme_a'] }) }), { path: A });

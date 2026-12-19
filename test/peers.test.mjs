@@ -185,6 +185,62 @@ test('a peer whose every path times out stays up until nothing has answered for 
   assert.match(p.status().error, /no answer in/);
 });
 
+test('a timeout that lands after another path answered hides only its own path', async () => {
+  // The clock moves on every read of it, so the timeout is recorded after the other path's answer, as in real time.
+  let clock = 1_000, slow = false;
+  const fetch = (url, init) => slow && url.endsWith('/api/runs') ? hang(url, init)
+    : Promise.resolve({ ok: true, status: 200, json: async () => ({ path: new URL(url).pathname }) });
+  const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch, timeoutMs: 30, now: () => clock++ });
+  const round = async () => { p.get('/api/sessions'); p.get('/api/runs'); await p.settle(); };
+  await round();
+  slow = true;
+  clock += 2_500; await round();
+  assert.equal(p.status().online, true);
+  assert.deepEqual(p.get('/api/sessions'), { path: '/api/sessions' });
+  assert.deepEqual(p.get('/api/runs'), { path: '/api/runs' });
+});
+
+test('a body cut off by the timeout is that path timing out; a body that is not JSON takes the peer offline', async () => {
+  let clock = 1_000, body = 'ok';
+  const fetch = async (url, { signal }) => ({ ok: true, status: 200, json: () => !url.endsWith('/api/runs') || body === 'ok' ? Promise.resolve({ path: new URL(url).pathname })
+    : body === 'slow' ? new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    : Promise.reject(new SyntaxError('Unexpected token <')) });
+  const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch, timeoutMs: 30, now: () => clock++ });
+  const round = async () => { p.get('/api/sessions'); p.get('/api/runs'); await p.settle(); };
+  await round();
+  body = 'slow';
+  clock += 2_500; await round();
+  assert.equal(p.status().online, true);
+  assert.ok(p.get('/api/sessions') && p.get('/api/runs'));
+  assert.deepEqual(p.status().failing, [{ path: '/api/runs', error: 'no answer in 0.03 s' }]);
+  await p.settle();
+  body = 'html';
+  clock += 2_500; await round();
+  assert.equal(p.status().online, false);
+  assert.match(p.status().error, /not with JSON/);
+});
+
+test("a path that timed out and isn't read again drops out of failing after staleMs", async () => {
+  let clock = 1_000;
+  const fetch = (url, init) => url.endsWith('/api/usage-input') ? hang(url, init) : Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+  const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch, timeoutMs: 30, now: () => clock });
+  p.get('/api/sessions'); p.get('/api/usage-input'); await p.settle();
+  assert.deepEqual(p.status().failing, [{ path: '/api/usage-input', error: 'no answer in 0.03 s' }]);
+  clock += 16_000;                                                 // its panel closed: only sessions is read now
+  p.get('/api/sessions'); await p.settle();
+  assert.equal(p.status().online, true);
+  assert.deepEqual(p.status().failing, []);
+});
+
+test('fetchRaw names its own body timeout, not another path\'s failure', async () => {
+  const fetch = async (url, { signal }) => ({ status: 200, headers: new Map(),
+    arrayBuffer: () => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))) });
+  const p = peerSource({ name: 'worker', url: 'http://127.0.0.1:4319' }, { fetch });
+  const r = await p.fetchRaw('/api/run-file?x=1', 30);
+  assert.equal(r.status, 502);
+  assert.equal(JSON.parse(r.body).error, "couldn't reach worker: no answer in 0.03 s");
+});
+
 test("a peer missing an endpoint (an older Cleon) stays online: only that path comes back empty", async () => {
   // The clock moves on every read of it, so a failure recorded after a success is never at the same instant.
   let clock = 1_000;

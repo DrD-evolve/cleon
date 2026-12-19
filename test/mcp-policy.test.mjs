@@ -121,7 +121,7 @@ test('allowlist layers: user counts, a project only in a trusted folder, and all
 test('an entry by command or url cannot be checked by name: the row stays and says the policy may block it', async () => {
   const allow = await managed({ settings: { allowedMcpServers: [{ serverName: 'acme_other' }, { serverCommand: ['acme-cmd'] }] } });
   assert.deepEqual(rows(projectInventory(src(base, { managed: allow }), { path: A })),
-    ['global:acme_global=on/unknown', 'global:acme_other=on', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off/unknown']);
+    ['global:acme_global=on/unknown', 'global:acme_other=on/unknown', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off/unknown']);
   const deny = await managed({ settings: { deniedMcpServers: [{ serverName: 'acme_global' }, { serverUrl: 'https://acme.invalid/*' }] } });
   assert.deepEqual(rows(projectInventory(src(base, { managed: deny }), { path: A })), ['global:acme_other=on/unknown', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off/unknown']);
 });
@@ -168,4 +168,12 @@ test('readInventory applies the managed folder to every project, and with none g
   assert.deepEqual(on.servers.map(s => s.id), ['managed:acme_corp']);
   const off = await readInventory(args, {}, sharedState());
   assert.deepEqual(off.projects['tools/acme-one'].servers.map(s => s.id), ['global:acme_global']);
+});
+
+test('a name on an allowlist that also has command or url entries is not proof: the row is unknown, a clean list still passes it, a managed row stays managed', async () => {
+  const mixed = await managed({ settings: { allowedMcpServers: [{ serverName: 'acme_other' }, { serverUrl: 'https://acme.invalid/*' }], managedMcpServers: { acme_corp: {} } } });
+  assert.deepEqual(rows(projectInventory(src(base, { managed: mixed }), { path: A })),
+    ['managed:acme_corp=on/managed', 'global:acme_global=on/unknown', 'global:acme_other=on/unknown', 'local:acme_local=on/unknown', 'cloud:claude.ai Acme Docs=off/unknown']);
+  const clean = await managed({ settings: { allowedMcpServers: byName(['acme_other']) } });
+  assert.deepEqual(rows(projectInventory(src(base, { managed: clean }), { path: A })), ['global:acme_other=on']);
 });

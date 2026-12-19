@@ -129,9 +129,11 @@ export function panelIndex(lay, tree) {
 }
 
 // Pure: one project's MCP servers and plugins from the /api/mcp answer, in the shape the side panel draws from:
-// { servers, plugins, brings } with brings by plugin id. Undefined while that answer isn't in (null).
+// { servers, plugins, brings } with brings by plugin id. Undefined while that answer isn't in (null); null when the read
+// failed for good ({ failed: true }).
 export function kpMcpOf(all, key) {
   if (!all) return undefined;
+  if (all.failed) return null;
   const mine = all.projects?.[key];
   return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])) };
 }

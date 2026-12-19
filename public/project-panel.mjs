@@ -56,6 +56,7 @@ const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not app
 export function kpMcpHtml(ctx) {
   const { esc, kp, pal, mcp } = ctx, group = (g, glyph, label, rows, on, total) => {
     const head = `<span class="kp-g">${glyph}</span><span>${label}</span>`;
+    if (mcp === null) return `<div class="kp-sec kp-none" data-mcpg="${g}" title="Not available: the read failed">${head}<b>—</b></div>`;
     if (!mcp) return `<div class="kp-sec kp-none" data-mcpg="${g}">${head}<b>…</b></div>`;
     if (!total) return `<div class="kp-sec kp-none" data-mcpg="${g}">${head}<b>0</b></div>`;
     return `<details class="kp-sec" data-g="${g}" data-mcpg="${g}"${kp.open.has(g) ? ' open' : ''}><summary>${head}<b>${on}/${total}</b></summary><div class="kp-list" data-g="${g}">${rows.join('')}</div></details>`;

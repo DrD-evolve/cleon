@@ -244,7 +244,7 @@ async function init() {
   const [k, p, m] = await Promise.all([getJson('/api/knowledge'), getJson('/api/projects'), getJson('/api/mcp')]);
   if (!k?.tree) { $('#pj-name').textContent = 'Cleon is not answering'; $('#pj-ready').textContent = NO_READINESS; return; }
   projects = Array.isArray(p) ? p : [];
-  mcp = m?.projects ? m : null;
+  mcp = m?.projects ? m : { failed: true }; // read once: a failed read shows as not available, not as still loading
   tree = k.tree; lay = radialLayout(tree); idx = panelIndex(lay, tree);
   hub = lay.hubs.find(h => h.key === key) ?? null;
   if (!hub) {

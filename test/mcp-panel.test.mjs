@@ -12,6 +12,7 @@ const all = { servers: [], plugins: [{ id: 'acme-p@mkt', name: 'acme-p', brings:
 
 test('kpMcpOf is undefined until the answer is in, empty for a project it does not list', () => {
   assert.equal(kpMcpOf(null, 'tools/acme-app'), undefined);
+  assert.equal(kpMcpOf({ failed: true }, 'tools/acme-app'), null, 'a failed read is not still loading');
   assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], brings: { 'acme-p@mkt': all.plugins[0].brings } });
   assert.equal(kpMcpOf(all, 'tools/acme-app').servers[0].name, 'acme');
 });
@@ -40,5 +41,6 @@ test('the panel escapes every name and the groups are not document sections; the
 test('the group counts come from the number of servers and plugins, not the rows (which include topic headers)', () => {
   const html = panel.slice(panel.indexOf('export function kpMcpHtml'), panel.indexOf('// The related projects'));
   assert.ok(!html.includes('rows.length'));
+  assert.ok(html.includes('if (mcp === null)') && html.indexOf('if (mcp === null)') < html.indexOf('if (!mcp)'), 'a failed read draws its own state');
   assert.ok(html.includes('${on}/${total}') && html.includes('list.length)') && html.includes("(mcp?.plugins ?? []).length)"));
 });

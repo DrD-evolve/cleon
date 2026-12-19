@@ -35,7 +35,7 @@ test('the panel escapes every name and the groups are not document sections; the
   const html = panel.slice(panel.indexOf('export function kpMcpHtml'), panel.indexOf('// The related projects'));
   assert.ok(html.includes('esc(s.name)') && html.includes('esc(s.id)') && html.includes('esc(p.id)') && html.includes('esc(name)'));
   assert.ok(!/KP_SECTIONS\s*=\s*\[[^\]]*mcp/.test(panel));
-  assert.match(app, /function kmClick\(h\) \{\n  if \(!h \|\| h\.type === 'mcp'\) return;/);
+  assert.match(app, /function kmClick\(h\) \{\r?\n  if \(!h \|\| h\.type === 'mcp'\) return;/);
 });
 
 test('the group counts come from the number of servers and plugins, not the rows (which include topic headers)', () => {

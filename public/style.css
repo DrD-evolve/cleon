@@ -791,7 +791,6 @@ svg.flowchart.pipped { height: 144px; }
 .kp-mcp { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; gap: 1px 8px; align-items: baseline; padding: 4px; }
 .kp-mcp[data-state="off"] .kp-name { color: var(--muted); }
 .kp-mcp .kp-why { font-style: normal; }
-/* The switch: a small outline in the colours of the other controls (off: a button's --line border and the quiet --muted knob; on: the selected view button's accent border and 8% fill; amber for a server not approved yet: its click approves it); the word beside it says which. The button is the hit area, the track (::before) and knob (::after) are drawn inside it, so the row keeps its height. */
 /* an MCP server's tools: the count beside its name, the hover card, and the project page's inline list */
 .mcp-nm { display: inline; padding: 0; border: 0; background: none; color: inherit; font-family: var(--ui); font-size: var(--fs-13); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .mcp-nm:hover { color: var(--accent); }
@@ -814,6 +813,7 @@ svg.flowchart.pipped { height: 144px; }
 .mcp-seen { margin: 8px 0 0; color: var(--muted); font-size: var(--fs-10); font-style: italic; }
 .mcp-inline { padding: 0 6px 6px 26px; border-left: 1px solid var(--line); margin: 0 0 4px 10px; }
 .kp-mcp[data-server]:has(+ .mcp-inline) { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+/* The switch: a small outline in the colours of the other controls (off: a button's --line border and the quiet --muted knob; on: the selected view button's accent border and 8% fill; amber for a server not approved yet: its click approves it); the word beside it says which. The button is the hit area, the track (::before) and knob (::after) are drawn inside it, so the row keeps its height. */
 .mcp-sw { position: relative; align-self: center; flex: none; width: 32px; height: 21px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; --sw: var(--muted); }
 .mcp-sw::before { content: ''; position: absolute; box-sizing: border-box; top: 4px; left: 4px; width: 24px; height: 13px; border: 1px solid var(--sw-off, var(--line)); border-radius: 7px; background: transparent; transition: border-color .15s, background .15s; }
 .mcp-sw::after { content: ''; position: absolute; top: 7px; left: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--sw); transition: transform .15s; }

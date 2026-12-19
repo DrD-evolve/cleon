@@ -189,10 +189,12 @@ export function mcpCardHtml(esc, name, info, server = name) {
   const c = toolCounts(info, server);
   return `<div class="mcp-card-h"><b>${esc(name)}</b>${c ? `<span>${plural(c.n, 'tool')} \u00b7 ${c.changes} change things</span>` : ''}</div><div class="mcp-card-b">${mcpToolsHtml(esc, info, server)}</div>`;
 }
-// Pure: where the card goes: under the anchor's rect, or left of it when its right edge would pass the window's; kept inside the window.
+// Pure: where the card goes: under the anchor's rect, or left of it when its right edge would pass the window's; above it when it
+// doesn't fit under (never over the name: hiding a card that covers it hovers the name again); else kept inside the window.
 export function cardPlace(a, card, win, gap = 4) {
   const flip = a.left + card.w > win.w, left = flip ? Math.max(gap, a.left - card.w - gap) : a.left;
-  const top = a.bottom + gap + card.h > win.h ? Math.max(gap, win.h - card.h - gap) : a.bottom + gap;
+  const below = a.bottom + gap, above = a.top - gap - card.h;
+  const top = below + card.h <= win.h ? below : above >= gap ? above : Math.max(gap, win.h - card.h - gap);
   return { left, top, flip };
 }
 export const mcpCountsText = ({ n, on }) => `used by ${n} project${n === 1 ? '' : 's'} · on in ${on}`;

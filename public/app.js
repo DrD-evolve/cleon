@@ -10,7 +10,7 @@ import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject,
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
 import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex, kpMcpOf, mcpSatWhyNot, mcpUsers, mcpCountsText } from '/knowledge-panel.mjs';
-import { attachMcpCard } from '/mcp-card.mjs';
+import { attachMcpCard, mcpCardOpen } from '/mcp-card.mjs';
 import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpMcpHtml, kpServerHtml, MCP_SOURCES, mcpSwitch, mcpSwitchOf, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
@@ -3290,7 +3290,7 @@ function kmInit() {
     btn?.focus();
   });
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !km.active || !isOpen('knowledge') || (document.activeElement === kmSearch && kmSearch.value)) return;
+    if (e.key !== 'Escape' || !km.active || !isOpen('knowledge') || (document.activeElement === kmSearch && kmSearch.value) || mcpCardOpen()) return;
     if ($('#drawer')?.classList.contains('open')) return;
     if (!kpBack()) kmBack();
   }, true);

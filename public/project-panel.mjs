@@ -113,7 +113,7 @@ export function kpMcpHtml(ctx) {
   });
   return group('mcp', '◆', 'MCP servers', servers, list.filter(s => s.state === 'on').length, list.length)
     + group('plugins', '⬢', 'Plugins', plugins, (mcp?.plugins ?? []).filter(p => p.on).length, (mcp?.plugins ?? []).length)
-    + (mcp && mcp.trusted === false ? `<p class="kp-note" data-mcpg="trust">${MCP_UNTRUSTED_NOTE}</p>` : '')
+    + (mcp && mcp.trusted === false && list.some(s => s.source === 'mcpjson') ? `<p class="kp-note" data-mcpg="trust">${MCP_UNTRUSTED_NOTE}</p>` : '')
     + (list.length || plugins.length ? `<p class="kp-note" data-mcpg="note">${MCP_NOTE}</p>` : '');
 }
 // The related projects, the top KP_RELATED or all of them, then the button that shows all or fewer, so every project

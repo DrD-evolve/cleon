@@ -148,6 +148,8 @@ test('an untrusted project shows the Not trusted line and a disabled .mcp.json s
   assert.ok(!no.includes('Approving lets'), 'it cannot approve here');
   assert.ok(!yes.includes('Not trusted') && !/disabled/.test(yes) && yes.includes('Approving lets Claude start acme_repo'));
   assert.ok(no.indexOf('data-mcpg="trust"') < no.indexOf('data-mcpg="note"'), 'the line comes before the switch note');
+  const bare = kpMcpHtml({ esc, kp: { open: new Set() }, pal, mcp: kpMcpOf({ plugins: [], projects: { 'tools/acme-a': { servers: [{ id: 'global:acme_g', name: 'acme_g', source: 'global', state: 'on' }], plugins: [], recorded: true, trusted: false } } }, 'tools/acme-a') });
+  assert.ok(!bare.includes('Not trusted'), 'no line where there is no .mcp.json server');
 });
 
 test('the server panel disables only the untrusted project\'s .mcp.json switch', () => {

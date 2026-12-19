@@ -793,7 +793,7 @@ svg.flowchart.pipped { height: 144px; }
 .kp-mcp .kp-why { font-style: normal; }
 /* The switch: a small outline in the colours of the other controls (off: a button's --line border and the quiet --muted knob; on: the selected view button's accent border and 8% fill; amber for a server not approved yet: its click approves it); the word beside it says which. The button is the hit area, the track (::before) and knob (::after) are drawn inside it, so the row keeps its height. */
 .mcp-sw { position: relative; align-self: center; flex: none; width: 32px; height: 21px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; --sw: var(--muted); }
-.mcp-sw::before { content: ''; position: absolute; top: 4px; left: 4px; width: 24px; height: 13px; border: 1px solid var(--line); border-radius: 7px; background: transparent; transition: border-color .15s, background .15s; }
+.mcp-sw::before { content: ''; position: absolute; box-sizing: border-box; top: 4px; left: 4px; width: 24px; height: 13px; border: 1px solid var(--line); border-radius: 7px; background: transparent; transition: border-color .15s, background .15s; }
 .mcp-sw::after { content: ''; position: absolute; top: 7px; left: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--sw); transition: transform .15s; }
 .mcp-sw:hover:not([disabled])::before { border-color: var(--accent); }
 .mcp-sw[aria-checked="true"] { --sw: var(--accent); }
@@ -1034,6 +1034,8 @@ header:has(#cmd-list:not([hidden])) { z-index: 45; }
 #cmd-input:focus-visible { outline: none; }
 /* Forced colours drop the box-shadow and give both borders the same system colour, so the box gets an outline there */
 @media (forced-colors: active) { .cmdbar:focus-within { outline: 2px solid Highlight; } }
+/* Forced colours paint every background in the page's own colour, which would hide an MCP switch's knob (on and off would look the same), so the knob keeps a system colour there */
+@media (forced-colors: active) { .mcp-sw::after { forced-color-adjust: none; background: CanvasText; } .mcp-sw[aria-checked="true"]::after { background: Highlight; } }
 
 /* Horizon's motion: three things move and nothing else that repeats: the waiting-on-you marker, the current flow step and
    the status dot. (Calm and reduced motion stop those too, above.) Neon keeps all of today's. test/style-tokens.test.mjs

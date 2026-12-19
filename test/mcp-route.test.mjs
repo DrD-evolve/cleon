@@ -16,7 +16,7 @@ put(join(hidden, 'README.md'), 'kept out by MC_EXCLUDE');
 put(join(hidden, '.mcp.json'), { mcpServers: { acme_hidden_server: secrets } });
 put(join(proj, '.mcp.json'), { mcpServers: { acme_repo: secrets, acme_unasked: secrets } });
 put(join(proj, '.claude', 'settings.local.json'), { enabledMcpjsonServers: ['acme_repo'], enabledPlugins: { 'acme-plug@acme-market': true } });
-put(join(tmp, '.claude.json'), { mcpServers: { acme_global: secrets }, projects: { [proj]: { mcpServers: { acme_local: secrets }, disabledMcpServers: ['claude.ai Acme Docs'] } } });
+put(join(tmp, '.claude.json'), { mcpServers: { acme_global: secrets }, projects: { [proj]: { hasTrustDialogAccepted: true, mcpServers: { acme_local: secrets }, disabledMcpServers: ['claude.ai Acme Docs'] } } });
 const plug = join(tmp, '.claude', 'plugins', 'cache', 'acme-plug');
 put(join(plug, 'skills', 'acme-skill', 'SKILL.md'), `token ${TOKEN}`);
 put(join(plug, 'agents', 'acme-agent.md'), 'x');

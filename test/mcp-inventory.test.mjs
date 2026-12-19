@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import os from 'node:os';
-import { parseNoSecrets, pickClaudeJson, pickSettings, pickMcpJson, pickInstalled, projectInventory, inventory, jsonReader, countBrings, pluginMeta, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
+import { parseNoSecrets, pickClaudeJson, pickSettings, pickMcpJson, pickInstalled, projectInventory, trustedFolder, inventory, jsonReader, countBrings, pluginMeta, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
 import { excludePattern } from '../lib/config.mjs';
 import { mcpUsers, mcpCountsText } from '../public/knowledge-panel.mjs';
 
@@ -16,7 +16,7 @@ const names = (inv, key) => Object.fromEntries(inv.projects[key].servers.map(s =
 const picked = (cj, extra = {}) => ({ claudeJson: pickClaudeJson(cj), installed: null, userSettings: null, mcpJson: null, settings: null, settingsLocal: null, ...extra });
 
 test('a global, a project-only and a .mcp.json server resolve with their states', () => {
-  const src = picked({ mcpServers: { acme_global: {} }, projects: { [A]: { mcpServers: { acme_local: {} }, enabledMcpjsonServers: ['acme_ok'], disabledMcpjsonServers: ['acme_no'] } } },
+  const src = picked({ mcpServers: { acme_global: {} }, projects: { [A]: { hasTrustDialogAccepted: true, mcpServers: { acme_local: {} }, enabledMcpjsonServers: ['acme_ok'], disabledMcpjsonServers: ['acme_no'] } } },
     { mcpJson: pickMcpJson({ mcpServers: { acme_ok: {}, acme_new: {}, acme_no: {} } }) });
   const r = projectInventory(src, { path: A });
   assert.deepEqual(Object.fromEntries(r.servers.map(s => [s.name, `${s.source}:${s.state}`])),
@@ -34,7 +34,7 @@ test('disabledMcpServers switches a global server off for that project only', ()
 test('the same name in several scopes is one row: local over .mcp.json over global', () => {
   const both = projectInventory(picked({ mcpServers: { dup: {} }, projects: { [A]: { mcpServers: { dup: {} } } } }, { mcpJson: ['dup'] }), { path: A });
   assert.deepEqual(both.servers.map(s => s.id), ['local:dup']);
-  const two = projectInventory(picked({ mcpServers: { dup: {} } }, { mcpJson: ['dup'], settings: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A });
+  const two = projectInventory(picked({ mcpServers: { dup: {} }, projects: { [A]: { hasTrustDialogAccepted: true } } }, { mcpJson: ['dup'], settings: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A });
   assert.deepEqual(two.servers.map(s => `${s.source}:${s.state}`), ['mcpjson:on']);
 });
 
@@ -81,11 +81,12 @@ test('a connector entry that is a URL or too long to be a name is dropped, in th
 
 test('approval is read from the settings layers too: enabledMcpjsonServers and enableAllProjectMcpServers', () => {
   const mj = ['acme_a', 'acme_b'];
-  const one = projectInventory(picked({}, { mcpJson: mj, settingsLocal: pickSettings({ enabledMcpjsonServers: ['acme_a'] }) }), { path: A });
+  const trust = { projects: { [A]: { hasTrustDialogAccepted: true } } };
+  const one = projectInventory(picked(trust, { mcpJson: mj, settingsLocal: pickSettings({ enabledMcpjsonServers: ['acme_a'] }) }), { path: A });
   assert.deepEqual(one.servers.map(s => s.state), ['on', 'pending']);
-  const all = projectInventory(picked({}, { mcpJson: mj, settingsLocal: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A });
+  const all = projectInventory(picked(trust, { mcpJson: mj, settingsLocal: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A });
   assert.deepEqual(all.servers.map(s => s.state), ['on', 'on']);
-  const rejected = projectInventory(picked({}, { mcpJson: mj, userSettings: pickSettings({ enableAllProjectMcpServers: true }), settings: pickSettings({ disabledMcpjsonServers: ['acme_b'] }) }), { path: A });
+  const rejected = projectInventory(picked(trust, { mcpJson: mj, userSettings: pickSettings({ enableAllProjectMcpServers: true }), settings: pickSettings({ disabledMcpjsonServers: ['acme_b'] }) }), { path: A });
   assert.deepEqual(rejected.servers.map(s => s.state), ['on', 'off']);
 });
 
@@ -135,7 +136,7 @@ test('pluginMeta reads server names from .mcp.json and plugin.json (map, path, a
 });
 
 test('a later layer\'s enableAllProjectMcpServers: false overrides an earlier true', () => {
-  const r = projectInventory(picked({}, { mcpJson: ['acme_a'], userSettings: pickSettings({ enableAllProjectMcpServers: true }), settingsLocal: pickSettings({ enableAllProjectMcpServers: false }) }), { path: A });
+  const r = projectInventory(picked({ projects: { [A]: { hasTrustDialogAccepted: true } } }, { mcpJson: ['acme_a'], userSettings: pickSettings({ enableAllProjectMcpServers: true }), settingsLocal: pickSettings({ enableAllProjectMcpServers: false }) }), { path: A });
   assert.deepEqual(r.servers.map(s => s.state), ['pending']);
 });
 
@@ -202,7 +203,7 @@ test('countBrings counts skills, agents, commands and hooks by listing', async (
 
 test('readInventory reads a home and projects, caches, and reads nothing of an excluded project', async () => {
   const home = join(tmp, 'home'), P1 = join(tmp, 'dev', 'acme-ok'), P2 = join(tmp, 'dev', 'acme-secret');
-  put(join(home, '.claude.json'), { mcpServers: { acme_global: { command: 'acme-secret-cmd-9f3', env: { T: 'TOK' } } }, projects: { [P1]: { enabledMcpjsonServers: ['acme_repo'] } } });
+  put(join(home, '.claude.json'), { mcpServers: { acme_global: { command: 'acme-secret-cmd-9f3', env: { T: 'TOK' } } }, projects: { [P1]: { hasTrustDialogAccepted: true, enabledMcpjsonServers: ['acme_repo'] } } });
   put(join(home, '.claude', 'settings.json'), { enabledPlugins: { 'acme-p@mkt': true } });
   put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'acme-p@mkt': [{ scope: 'user', installPath: join(tmp, 'plug') }] } });
   for (const P of [P1, P2]) put(join(P, '.mcp.json'), { mcpServers: { acme_repo: { url: 'https://acme.invalid' } } });
@@ -280,4 +281,56 @@ test('a marketplace at another place is found through known_marketplaces.json in
   const inv = await readInventory({ home, projects: [{ key: 'k', path: P }], exclude: excludePattern('acme-market-copy') }, {}, sharedState());
   assert.deepEqual(inv.projects.k.plugins, [{ id: ID, on: true, setIn: null }], 'an excluded marketplace folder is not read');
   assert.ok(!JSON.stringify(inv).includes('acme.invalid') && !JSON.stringify(inv).includes('elsewhere'));
+});
+
+// Claude Code, in a folder it does not trust, lets only user settings approve a .mcp.json server.
+const projectApprovals = { mcpJson: ['acme_ok', 'acme_other'], settings: pickSettings({ enabledMcpjsonServers: ['acme_ok'] }), settingsLocal: pickSettings({ enableAllProjectMcpServers: true }) };
+const states = r => r.servers.map(s => `${s.name}=${s.state}`);
+
+test('the same project-level approval counts in a trusted folder and not in an untrusted one', () => {
+  const entryApproval = { enabledMcpjsonServers: ['acme_ok'] };
+  const yes = projectInventory(picked({ projects: { [A]: { hasTrustDialogAccepted: true, ...entryApproval } } }, projectApprovals), { path: A });
+  assert.deepEqual([yes.trusted, ...states(yes)], [true, 'acme_ok=on', 'acme_other=on']);
+  for (const flag of [{}, { hasTrustDialogAccepted: false }]) {
+    const no = projectInventory(picked({ projects: { [A]: { ...flag, ...entryApproval } } }, projectApprovals), { path: A });
+    assert.deepEqual([no.trusted, ...states(no)], [false, 'acme_ok=pending', 'acme_other=pending']);
+  }
+  const none = projectInventory(picked({}, projectApprovals), { path: A });
+  assert.deepEqual([none.trusted, none.recorded, ...states(none)], [false, false, 'acme_ok=pending', 'acme_other=pending']);
+});
+
+test('each project of one ~/.claude.json matches /mcp: A trusted, B not, the same approvals in both', async () => {
+  const home = join(tmp, 'trusthome');
+  put(join(home, '.claude.json'), { projects: { [A]: { hasTrustDialogAccepted: true }, [B]: { hasTrustDialogAccepted: false } } });
+  for (const P of [A, B]) {
+    put(join(P, '.mcp.json'), { mcpServers: { acme_ok: {} } });
+    put(join(P, '.claude', 'settings.json'), { enabledMcpjsonServers: ['acme_ok'] });
+  }
+  const inv = await readInventory({ home, projects: [{ key: 'a', path: A }, { key: 'b', path: B }] }, {}, sharedState());
+  assert.deepEqual([inv.projects.a.trusted, names(inv, 'a').acme_ok], [true, 'mcpjson:on']);
+  assert.deepEqual([inv.projects.b.trusted, names(inv, 'b').acme_ok], [false, 'mcpjson:pending']);
+});
+
+test('in an untrusted folder user settings still approve and reject; the entry\'s own disabled list still applies', () => {
+  const mcpJson = ['acme_ok', 'acme_no'], cj = { projects: { [A]: { disabledMcpServers: ['acme_g'] } }, mcpServers: { acme_g: {} } };
+  const r = projectInventory(picked(cj, { mcpJson, userSettings: pickSettings({ enabledMcpjsonServers: ['acme_ok', 'acme_no'], disabledMcpjsonServers: ['acme_no'] }) }), { path: A });
+  assert.equal(r.trusted, false);
+  assert.deepEqual(states(r), ['acme_g=off', 'acme_no=off', 'acme_ok=on']);
+  assert.deepEqual(states(projectInventory(picked({}, { mcpJson: ['acme_x'], userSettings: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A })), ['acme_x=on']);
+});
+
+test('an entry for a folder above counts as trust; a sibling or a name prefix does not', () => {
+  const cj = pickClaudeJson({ projects: { [join(tmp, 'dev')]: { hasTrustDialogAccepted: true }, [join(tmp, 'dev2')]: {} } });
+  assert.equal(trustedFolder(cj, A), true);
+  assert.equal(trustedFolder(cj, join(tmp, 'dev')), true);
+  assert.equal(trustedFolder(cj, join(tmp, 'dev3', 'x')), false);
+  assert.equal(trustedFolder(pickClaudeJson({ projects: { [join(tmp, 'de')]: { hasTrustDialogAccepted: true } } }), A), false);
+  assert.equal(trustedFolder(null, A), false);
+  assert.equal(projectInventory({ ...picked({}), claudeJson: cj, mcpJson: ['acme_ok'], settings: pickSettings({ enabledMcpjsonServers: ['acme_ok'] }) }, { path: A }).servers[0].state, 'on');
+});
+
+test('the pick keeps the trust flag as a boolean only', () => {
+  const p = pickClaudeJson({ projects: { [A]: { hasTrustDialogAccepted: true, projectOnboardingSeenCount: 3, lastCost: 1.5 }, [B]: { hasTrustDialogAccepted: 'true' }, 'x': null } });
+  assert.deepEqual(p.projects.map(e => e.trusted), [true, false, false]);
+  assert.deepEqual(Object.keys(p.projects[0]).sort(), ['all', 'disabled', 'enabled', 'off', 'path', 'servers', 'trusted']);
 });

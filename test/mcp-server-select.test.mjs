@@ -83,7 +83,7 @@ put(join(proj, 'README.md'), '# acme');
 put(join(proj, '.mcp.json'), { mcpServers: { acme_repo: { command: 'acme-cmd' } } });
 put(join(root, 'tools', 'acme-two', 'README.md'), '# acme');
 const CJ = join(tmp, '.claude.json');
-put(CJ, `{\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n  "projects": {\n    ${JSON.stringify(fwd(proj))}: {\n      "mcpServers": {}\n    }\n  }\n}\n`);
+put(CJ, `{\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n  "projects": {\n    ${JSON.stringify(fwd(proj))}: {\n      "hasTrustDialogAccepted": true,\n      "mcpServers": {}\n    }\n  }\n}\n`);
 Object.assign(process.env, {
   MC_ROOT: root, MC_CATEGORIES: 'tools', USERPROFILE: tmp, HOME: tmp, MC_VAULT: join(tmp, 'vault'),
   MC_KNOWLEDGE_FOLDERS: 'docs=docs;comms=communications;outputs=outputs', MC_KNOWLEDGE_MATCH: '0', MC_HEADLESS: '1', MC_TODAY: '0', MC_SCAN: '0',

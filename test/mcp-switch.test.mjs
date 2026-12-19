@@ -20,7 +20,7 @@ function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings,
   const dir = join(top, `t${++seq}`), home = join(dir, 'home'), path = join(dir, 'acme-app'), fwd = path.replace(/\\/g, '/');
   const cjFile = join(home, '.claude.json'), localFile = join(path, '.claude', 'settings.local.json');
   mkdirSync(path, { recursive: true });
-  const body = entry ? `  "projects": {\n    ${JSON.stringify(fwd)}: {\n      "mcpServers": {\n        "acme_local": { "command": "acme-cmd", "env": { "ACME_TOKEN": "${TOKEN}" } }\n      },\n      "allowedTools": []${claudeJson?.entry ?? ''}\n    }\n  }` : '  "projects": {}';
+  const body = entry ? `  "projects": {\n    ${JSON.stringify(fwd)}: {\n      "mcpServers": {\n        "acme_local": { "command": "acme-cmd", "env": { "ACME_TOKEN": "${TOKEN}" } }\n      },\n      "hasTrustDialogAccepted": true,\n      "allowedTools": []${claudeJson?.entry ?? ''}\n    }\n  }` : '  "projects": {}';
   put(cjFile, claudeJson?.text ?? `{\n  "numStartups": 12,\n  "ratio": 1.0,\n  "big": 1e3,\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n${body}\n}\n`);
   if (mcpjson !== false) put(join(path, '.mcp.json'), { mcpServers: { acme_repo: { command: 'acme-cmd' }, acme_unasked: { command: 'acme-cmd' } } });
   if (local !== undefined) put(localFile, local);
@@ -176,7 +176,7 @@ test('a malformed file is left alone, and no secret from it is in the answer', a
   assert.equal(u.loc(), bad);
 });
 
-test('a folder Claude has no entry for: ~/.claude.json rows are refused and no entry is created; .mcp.json and plugins still work', async () => {
+test('a folder Claude has no entry for: ~/.claude.json rows are refused and no entry is created; a .mcp.json switch is refused (untrusted), plugins still work', async () => {
   const t = setup({ entry: false, plugin: true });
   const before = t.cj();
   const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false });
@@ -184,9 +184,25 @@ test('a folder Claude has no entry for: ~/.claude.json rows are refused and no e
   assert.match(r.reason, /no record/);
   assert.equal(t.cj(), before, 'byte for byte');
   assert.equal((await t.inv()).recorded, false);
-  assert.equal(row(await t.sw({ kind: 'server', id: 'mcpjson:acme_repo', on: false }), 'mcpjson:acme_repo'), 'off');
+  const m = await t.sw({ kind: 'server', id: 'mcpjson:acme_repo', on: false });
+  assert.deepEqual([m.ok, m.status], [false, 409]);
+  assert.match(m.reason, /not trusted/);
+  assert.equal(existsSync(t.localFile), false, 'nothing written');
   assert.equal((await t.sw({ kind: 'plugin', id: 'acme-plug@acme-market', on: false })).ok, true);
   assert.equal(t.cj(), before, 'still untouched');
+});
+
+test('an untrusted folder (an entry without the trust flag): a .mcp.json switch is refused both ways and writes nothing; a ~/.claude.json row still switches', async () => {
+  const t = setup();
+  put(t.cjFile, t.cj().replace('"hasTrustDialogAccepted": true,', '"hasTrustDialogAccepted": false,'));
+  for (const on of [false, true]) {
+    const r = await t.sw({ kind: 'server', id: 'mcpjson:acme_repo', on });
+    assert.deepEqual([r.ok, r.status], [false, 409]);
+    assert.match(r.reason, /This folder is not trusted: Claude Code ignores this project's \.mcp\.json approvals here\. Start Claude there once/);
+    assert.equal(existsSync(t.localFile), false, 'settings.local.json not created');
+  }
+  assert.equal((await t.inv()).trusted, false);
+  assert.equal((await t.sw({ kind: 'server', id: 'global:acme_global', on: false })).ok, true);
 });
 
 // A second writer that changes the file after it was read: its text has a new member, so the size changes too.

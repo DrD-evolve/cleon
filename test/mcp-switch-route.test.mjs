@@ -14,7 +14,7 @@ for (const p of [proj, bare, hidden]) put(join(p, 'README.md'), '# acme');
 put(join(hidden, '.mcp.json'), { mcpServers: { acme_hidden_server: {} } });
 for (const p of [proj, bare]) put(join(p, '.mcp.json'), { mcpServers: { acme_repo: { command: 'acme-cmd' } } });
 const CJ = join(tmp, '.claude.json');
-const cj0 = `{\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n  "projects": {\n    ${JSON.stringify(fwd(proj))}: {\n      "mcpServers": {}\n    }\n  }\n}\n`;
+const cj0 = `{\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n  "projects": {\n    ${JSON.stringify(fwd(root))}: {\n      "hasTrustDialogAccepted": true\n    },\n    ${JSON.stringify(fwd(proj))}: {\n      "hasTrustDialogAccepted": true,\n      "mcpServers": {}\n    }\n  }\n}\n`;
 put(CJ, cj0);
 
 Object.assign(process.env, {

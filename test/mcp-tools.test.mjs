@@ -18,16 +18,24 @@ test('mcpKey normalizes a server name as Claude Code does', () => {
   assert.equal(mcpKey('plugin:acme-plug:srv'), 'plugin_acme-plug_srv');
 });
 
-test('the newest record that offered a server wins, per server, and ties keep the later one', () => {
-  const st = blank();
-  scanToolLines([delta('2026-12-02T10:00:00Z', ['mcp__acme_global__old', 'mcp__other__x', 'CronCreate']),
-    delta('2026-12-03T10:00:00Z', ['mcp__acme_global__new_a', 'mcp__acme_global__new_b']),
-    delta('2026-12-01T10:00:00Z', ['mcp__acme_global__older']),
-    delta('2026-12-03T10:00:00Z', ['mcp__acme_global__tie'])], st, NONE);
-  const m = mergeTools([st]);
+test('the newest session that offered a server wins, per server, and ties keep the later one', () => {
+  const one = names => scanToolLines([delta(names[0], names.slice(1))], blank(), NONE);
+  const states = [one(['2026-12-02T10:00:00Z', 'mcp__acme_global__old', 'mcp__other__x', 'CronCreate']), one(['2026-12-03T10:00:00Z', 'mcp__acme_global__new_a', 'mcp__acme_global__new_b']),
+    one(['2026-12-01T10:00:00Z', 'mcp__acme_global__older']), one(['2026-12-03T10:00:00Z', 'mcp__acme_global__tie'])];
+  const m = mergeTools(states);
   assert.deepEqual(toolsFor('acme_global', m), { at: Date.parse('2026-12-03T10:00:00Z'), tools: [{ name: 'tie' }] });
   assert.deepEqual(toolsFor('other', m).tools, [{ name: 'x' }]);
   assert.equal(toolsFor('acme_none', m), null);
+});
+
+test('within one session a later record adds to a server\'s tools and removes the ones it names, rather than replacing them', () => {
+  const st = blank(), gone = JSON.parse(delta('2026-12-04T10:00:00Z', ['mcp__acme__d']));
+  gone.attachment.removedNames = ['mcp__acme__b', 'CronCreate'];
+  scanToolLines([delta('2026-12-02T10:00:00Z', ['mcp__acme__a', 'mcp__acme__b', 'mcp__other__x']), delta('2026-12-03T10:00:00Z', ['mcp__acme__c', 'mcp__acme__a']),
+    JSON.stringify(gone)], st, NONE);
+  const m = mergeTools([st]);
+  assert.deepEqual(toolsFor('acme', m), { at: Date.parse('2026-12-04T10:00:00Z'), tools: [{ name: 'a' }, { name: 'c' }, { name: 'd' }] });
+  assert.deepEqual(toolsFor('other', m), { at: Date.parse('2026-12-02T10:00:00Z'), tools: [{ name: 'x' }] });
 });
 
 test('a connector and a plugin server are found by their normalized names', () => {
@@ -90,6 +98,6 @@ test('scanTools reads only what a transcript gained, skips excluded paths and ne
     assert.deepEqual(toolsFor('acme', m).tools, [{ name: 'a' }, { name: 'b' }]);
     appendFileSync(a, `":1}\n${delta('2026-12-06T10:00:00Z', ['mcp__acme__c'])}\n`); // the unfinished line is read again, whole
     t = 200_000;
-    assert.deepEqual(toolsFor('acme', await scanTools(args)).tools, [{ name: 'c' }]);
+    assert.deepEqual(toolsFor('acme', await scanTools(args)).tools, [{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });

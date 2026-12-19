@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import { switchMcp, withRemembered, applyRemembered } from '../lib/mcp-switch.mjs';
@@ -252,4 +252,31 @@ test('the answer holds no env, command or token', async () => {
   const r = await t.sw({ kind: 'server', id: 'local:acme_local', on: false });
   const s = JSON.stringify(r);
   assert.ok(!s.includes(TOKEN) && !s.includes('acme-cmd') && !s.includes('ACME_TOKEN'));
+});
+
+// A rename Windows refuses for a moment (a scanner or indexer has the file open): lib/atomic.mjs tries again, then gives up.
+const refusing = (code, times) => { let n = 0; return { calls: () => n, rename: async (a, b) => { if (++n <= times) throw Object.assign(new Error(code), { code }); return rename(a, b); } }; };
+
+test('a rename refused twice (EPERM) or once (EACCES) is retried and the switch lands', async () => {
+  for (const [code, times] of [['EPERM', 2], ['EACCES', 1]]) {
+    const t = setup();
+    const fs = refusing(code, times);
+    const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false }, fs);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(fs.calls(), times + 1);
+    assert.deepEqual(JSON.parse(t.cj()).projects[t.path.replace(/\\/g, '/')].disabledMcpServers, ['acme_global']);
+  }
+});
+
+test('a rename refused every time says nothing was written, leaves the file as it was and no temporary file', async () => {
+  for (const code of ['EBUSY', 'EPERM']) {
+    const t = setup();
+    const before = t.cj();
+    const r = await t.sw({ kind: 'server', id: 'global:acme_global', on: false }, refusing(code, 99));
+    assert.deepEqual([r.ok, r.status], [false, 500]);
+    assert.match(r.reason, /nothing written/);
+    assert.ok(r.reason.includes(code));
+    assert.equal(t.cj(), before);
+    assert.deepEqual(readdirSync(t.home).filter(n => n.endsWith('.tmp')), []);
+  }
 });

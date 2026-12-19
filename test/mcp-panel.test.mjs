@@ -56,3 +56,28 @@ test('the group counts come from the number of servers and plugins, not the rows
   assert.ok(html.includes('if (mcp === null)') && html.indexOf('if (mcp === null)') < html.indexOf('if (!mcp)'), 'a failed read draws its own state');
   assert.ok(html.includes('${on}/${total}') && html.includes('list.length)') && html.includes("(mcp?.plugins ?? []).length)"));
 });
+
+// project-panel.mjs imports the page's absolute modules; a copy with those two pointed at files (and the palette stubbed) runs here.
+async function loadPanel() {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const src = panel.replace(/import \{ KM_SRC[^\n]*\n/, 'const KM_SRC = {}, KM_HOW = {}, PMAP_STATE = {}, pmapState = () => {};\n')
+    .replace("'/knowledge-panel.mjs'", JSON.stringify(new URL('../public/knowledge-panel.mjs', import.meta.url).href));
+  const file = join(mkdtempSync(join(tmpdir(), 'cleon-panel-')), 'panel.mjs');
+  writeFileSync(file, src);
+  return import(pathToFileURL(file).href);
+}
+
+test('a not-approved repo server says in words what approving does, naming the server and nothing else', async () => {
+  const { kpMcpHtml } = await loadPanel();
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const draw = servers => kpMcpHtml({ esc, kp: { open: new Set(['mcp']) }, pal: {}, mcp: { servers, plugins: [], brings: {}, recorded: true } });
+  const sentence = name => `Approving lets Claude start ${name} from this repo's .mcp.json when a session starts here.`;
+  const pending = draw([{ id: 'mcpjson:acme_unasked', name: 'acme_unasked', source: 'mcpjson', state: 'pending' }]);
+  assert.ok(pending.includes(sentence('acme_unasked')));
+  assert.ok(pending.includes('role="switch"'));
+  assert.ok(!draw([{ id: 'mcpjson:acme_repo', name: 'acme_repo', source: 'mcpjson', state: 'on' }]).includes('Approving lets Claude'));
+  assert.ok(draw([{ id: 'mcpjson:<b>x', name: '<b>x', source: 'mcpjson', state: 'pending' }]).includes(sentence('&lt;b&gt;x')), 'the name is escaped');
+});

@@ -87,7 +87,9 @@ export function kpMcpHtml(ctx) {
     servers.push(`<div class="kp-topic"><span>${label}</span><span>${mine.length}</span></div>`);
     for (const s of mine) {
       const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off;
-      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, mcpWhyNot(s.source, mcp.recorded))}</div>`);
+      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, mcpWhyNot(s.source, mcp.recorded))}`
+        // Approving runs what the repo supplies, so it is said in words, not only in a tooltip (the name only: no command, url or env is held).
+        + `${s.state === 'pending' ? `<span class="kp-why">Approving lets Claude start ${esc(s.name)} from this repo's .mcp.json when a session starts here.</span>` : ''}</div>`);
     }
   }
   const plugins = (mcp?.plugins ?? []).map(p => {

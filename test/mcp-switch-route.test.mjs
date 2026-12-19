@@ -79,3 +79,13 @@ test('a .mcp.json server is approved by its switch, and an unknown id or a bad b
   const r = await post({ project: 'tools/acme-bare', kind: 'plugin', id: 'acme-nope@mkt', on: false });
   assert.deepEqual([r.status, (await r.json()).reason], [404, "Not one of this project's plugins"]);
 });
+
+test('no command, argument, url, env or header of a .mcp.json server is in /api/mcp or in a switch answer', async () => {
+  const secrets = ['acme-secret-cmd-9f3', 'acme-secret-arg-77', 'https://acme-mcp.example.invalid/v1', 'acme-tok-0123456789abcdef', 'ACME_TOKEN', 'acme-hdr-value'];
+  put(join(bare, '.mcp.json'), { mcpServers: { acme_repo: { command: secrets[0], args: [secrets[1]], url: secrets[2], env: { ACME_TOKEN: secrets[3] }, headers: { authorization: secrets[5] } } } });
+  const get = await (await fetch(`${BASE}/api/mcp`)).text();
+  const off = await (await post({ project: 'tools/acme-bare', kind: 'server', id: 'mcpjson:acme_repo', on: false })).text();
+  const on = await (await post({ project: 'tools/acme-bare', kind: 'server', id: 'mcpjson:acme_repo', on: true })).text();
+  assert.ok(get.includes('acme_repo') && JSON.parse(off).ok && JSON.parse(on).ok);
+  for (const s of secrets) for (const text of [get, off, on]) assert.ok(!text.includes(s), s);
+});

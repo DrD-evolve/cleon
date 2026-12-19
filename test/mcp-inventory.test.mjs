@@ -185,3 +185,63 @@ test('readInventory reads a home and projects, caches, and reads nothing of an e
   assert.equal(seen.length, n, 'the second answer came from the cache');
   assert.ok(!JSON.stringify(inv).includes('TOK') && !JSON.stringify(inv).includes('acme-secret-cmd') && !JSON.stringify(inv).includes('acme.invalid'));
 });
+
+// A fixture home with one user-scope plugin per call; `market` is its marketplace.json entry, `manifest` its plugin.json, `user` the user's enabledPlugins.
+let mseq = 0;
+async function marketCase({ market, manifest, user, mkt = 'acme-market', where, known }) {
+  const home = join(tmp, `mhome${++mseq}`), P = join(tmp, 'dev', `acme-m${mseq}`), plug = join(home, '.claude', 'plugins', 'cache', 'acme-plug');
+  const folder = where ?? join(home, '.claude', 'plugins', 'marketplaces', mkt);
+  put(join(P, '.mcp.json'), { mcpServers: {} });
+  put(join(plug, '.claude-plugin', 'plugin.json'), manifest === undefined ? {} : { defaultEnabled: manifest });
+  put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { [`acme-plug@${mkt}`]: [{ scope: 'user', installPath: plug }] } });
+  if (market !== undefined && mkt.includes('..') === false) put(join(folder, '.claude-plugin', 'marketplace.json'), { name: mkt, plugins: [{ name: 'acme-plug', source: './acme-plug', ...(market === null ? {} : { defaultEnabled: market }) }] });
+  if (known) put(join(home, '.claude', 'plugins', 'known_marketplaces.json'), { [mkt]: { source: { source: 'github', repo: 'acme/acme-market' }, installLocation: folder, lastUpdated: 'x' } });
+  if (user !== undefined) put(join(home, '.claude', 'settings.json'), { enabledPlugins: { [`acme-plug@${mkt}`]: user } });
+  const inv = await readInventory({ home, projects: [{ key: 'k', path: P }], exclude: /(?!)/ }, {}, sharedState());
+  return inv.projects.k.plugins;
+}
+const ID = 'acme-plug@acme-market';
+
+test('a marketplace defaultEnabled: false wins over a plugin.json true; the manifest alone still counts; neither is on', async () => {
+  assert.deepEqual(await marketCase({ market: false, manifest: true }), [{ id: ID, on: false, setIn: null }]);
+  assert.deepEqual(await marketCase({ manifest: false }), [{ id: ID, on: false, setIn: null }]);
+  assert.deepEqual(await marketCase({ market: true, manifest: false }), [{ id: ID, on: true, setIn: null }]);
+  assert.deepEqual(await marketCase({ market: null }), [{ id: ID, on: true, setIn: null }]);
+  assert.deepEqual(await marketCase({}), [{ id: ID, on: true, setIn: null }]);
+});
+
+test('an enabledPlugins entry wins over the marketplace and the manifest', async () => {
+  assert.deepEqual(await marketCase({ market: false, manifest: false, user: true }), [{ id: ID, on: true, setIn: 'user' }]);
+  assert.deepEqual(await marketCase({ market: true, manifest: true, user: false }), [{ id: ID, on: false, setIn: 'user' }]);
+});
+
+test('a marketplace name with .. or a separator is never turned into a folder', async () => {
+  const outside = join(tmp, 'outside-market');
+  put(join(outside, '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
+  for (const mkt of ['..', '../outside-market', 'a/b', 'a\\b']) {
+    const home = join(tmp, `mhome${++mseq}`), P = join(tmp, 'dev', `acme-m${mseq}`), plug = join(home, 'plug');
+    put(join(P, '.mcp.json'), { mcpServers: {} });
+    put(join(plug, '.claude-plugin', 'plugin.json'), {});
+    // planted so that a joined path would reach it: <home>/.claude/plugins/marketplaces/../outside-market resolves here
+    put(join(home, '.claude', 'plugins', 'outside-market', '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
+    put(join(home, '.claude', 'plugins', 'marketplaces', '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
+    put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { [`acme-plug@${mkt}`]: [{ scope: 'user', installPath: plug }] } });
+    const inv = await readInventory({ home, projects: [{ key: 'k', path: P }], exclude: /(?!)/ }, {}, sharedState());
+    assert.deepEqual(inv.projects.k.plugins, [{ id: `acme-plug@${mkt}`, on: true, setIn: null }], mkt);
+  }
+});
+
+test('a marketplace at another place is found through known_marketplaces.json installLocation, and MC_EXCLUDE on it is honoured', async () => {
+  const where = join(tmp, 'elsewhere', 'acme-market-copy');
+  assert.deepEqual(await marketCase({ market: false, where, known: true }), [{ id: ID, on: false, setIn: null }]);
+  assert.deepEqual(await marketCase({ market: false, where }), [{ id: ID, on: true, setIn: null }], 'without the known entry the default folder is used');
+  const home = join(tmp, `mhome${++mseq}`), P = join(tmp, 'dev', `acme-m${mseq}`), plug = join(home, 'plug');
+  put(join(P, '.mcp.json'), { mcpServers: {} });
+  put(join(plug, '.claude-plugin', 'plugin.json'), {});
+  put(join(where, '.claude-plugin', 'marketplace.json'), { plugins: [{ name: 'acme-plug', defaultEnabled: false }] });
+  put(join(home, '.claude', 'plugins', 'known_marketplaces.json'), { 'acme-market': { installLocation: where, source: { url: 'https://acme.invalid' } }, 'acme-rel': { installLocation: 'relative/dir' } });
+  put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { [ID]: [{ scope: 'user', installPath: plug }] } });
+  const inv = await readInventory({ home, projects: [{ key: 'k', path: P }], exclude: excludePattern('acme-market-copy') }, {}, sharedState());
+  assert.deepEqual(inv.projects.k.plugins, [{ id: ID, on: true, setIn: null }], 'an excluded marketplace folder is not read');
+  assert.ok(!JSON.stringify(inv).includes('acme.invalid') && !JSON.stringify(inv).includes('elsewhere'));
+});

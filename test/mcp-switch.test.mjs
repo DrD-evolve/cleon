@@ -16,7 +16,7 @@ const put = (p, text) => { mkdirSync(join(p, '..'), { recursive: true }); writeF
 const rd = f => readFileSync(f, 'utf8');
 
 // A home (with a ~/.claude.json laid out the way Claude writes it, 2-space indent) and a project in it.
-function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings, plugin } = {}) {
+function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings, plugin, market } = {}) {
   const dir = join(top, `t${++seq}`), home = join(dir, 'home'), path = join(dir, 'acme-app'), fwd = path.replace(/\\/g, '/');
   const cjFile = join(home, '.claude.json'), localFile = join(path, '.claude', 'settings.local.json');
   mkdirSync(path, { recursive: true });
@@ -31,6 +31,7 @@ function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings,
     put(join(plug, '.mcp.json'), { mcpServers: { web: { command: 'acme-cmd' } } });
     put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'acme-plug@acme-market': [{ scope: 'user', installPath: plug }] } });
   }
+  if (market !== undefined) put(join(home, '.claude', 'plugins', 'marketplaces', 'acme-market', '.claude-plugin', 'marketplace.json'), { name: 'acme-market', plugins: [{ name: 'acme-plug', source: './acme-plug', defaultEnabled: market }] });
   const project = { key: `tools/acme-app-${seq}`, path };
   const sw = (o, fs) => switchMcp({ home, exclude: NONE, project, ...o }, fs);
   const inv = async () => projectInventory(await readSources({ home, project, exclude: NONE }), project);
@@ -288,4 +289,16 @@ test('a config file that is a link is refused, not replaced by a plain file', as
   assert.deepEqual([r.ok, r.status], [false, 422]);
   assert.match(r.reason, /link; nothing written/);
   assert.equal(t.cj(), before);
+});
+
+test('a plugin its marketplace turns off by default: reads off, on writes true, off again removes the key', async () => {
+  const t = setup({ plugin: true, market: false });
+  const id = 'acme-plug@acme-market';
+  assert.deepEqual((await t.inv()).plugins, [{ id, on: false, setIn: null }]);
+  const on = await t.sw({ kind: 'plugin', id, on: true });
+  assert.deepEqual(on.project.plugins, [{ id, on: true, setIn: 'local' }]);
+  assert.equal(JSON.parse(t.loc()).enabledPlugins[id], true);
+  const off = await t.sw({ kind: 'plugin', id, on: false });
+  assert.deepEqual(off.project.plugins, [{ id, on: false, setIn: null }]);
+  assert.equal('enabledPlugins' in JSON.parse(t.loc()), false, 'no enabledPlugins entry is left');
 });

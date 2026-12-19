@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import os from 'node:os';
-import { pickClaudeJson, pickSettings, pickInstalled, projectInventory, readSources, readManaged, managedDirFor } from '../lib/mcp-inventory.mjs';
+import { pickClaudeJson, pickSettings, pickInstalled, projectInventory, readSources, readManaged, managedDirFor, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
 
 // Fixtures only: a managed folder per test under the temp folder. Nothing here reads this machine's managed folder or home.
 const tmp = mkdtempSync(join(os.tmpdir(), 'cleon-mcppol-'));
@@ -156,4 +156,16 @@ test('policy: false is the inventory as it was before the policy step', async ()
   const m = await managed({ mcp: { mcpServers: { acme_corp: {} } } });
   const r = projectInventory(src(base, { managed: m }), { path: A }, { policy: false });
   assert.deepEqual(rows(r), ['global:acme_global=on', 'global:acme_other=on', 'local:acme_local=on', 'cloud:claude.ai Acme Docs=off']);
+});
+
+test('readInventory applies the managed folder to every project, and with none given the rows are as they were', async () => {
+  const home = join(tmp, 'home-ri'), dir = join(tmp, 'ri');
+  put(join(home, '.claude.json'), { mcpServers: { acme_global: {} }, projects: { [A]: { ...trust } } });
+  put(join(dir, 'managed-settings.json'), { deniedMcpServers: [{ serverName: 'acme_global' }], managedMcpServers: { acme_corp: {} } });
+  const args = { home, projects: [{ key: 'tools/acme-one', path: A }], exclude: /(?!)/ };
+  const on = await readInventory({ ...args, managedDir: dir }, {}, sharedState());
+  assert.deepEqual(on.projects['tools/acme-one'].servers.map(s => s.id), ['managed:acme_corp']);
+  assert.deepEqual(on.servers.map(s => s.id), ['managed:acme_corp']);
+  const off = await readInventory(args, {}, sharedState());
+  assert.deepEqual(off.projects['tools/acme-one'].servers.map(s => s.id), ['global:acme_global']);
 });

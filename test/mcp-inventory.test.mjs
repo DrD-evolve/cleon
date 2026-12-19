@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import os from 'node:os';
 import { parseNoSecrets, pickClaudeJson, pickSettings, pickMcpJson, pickInstalled, projectInventory, inventory, jsonReader, countBrings, pluginMeta, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
 import { excludePattern } from '../lib/config.mjs';
+import { mcpUsers, mcpCountsText } from '../public/knowledge-panel.mjs';
 
 const tmp = mkdtempSync(join(os.tmpdir(), 'cleon-mcpinv-'));
 const put = (p, o) => { mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, typeof o === 'string' ? o : JSON.stringify(o)); };
 process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 
-const A = join(tmp, 'dev', 'acme-one'), B = join(tmp, 'dev', 'acme-two');
+const A = join(tmp, 'dev', 'acme-one'), B = join(tmp, 'dev', 'acme-two'), C = join(tmp, 'dev', 'acme-three');
 const names = (inv, key) => Object.fromEntries(inv.projects[key].servers.map(s => [s.name, `${s.source}:${s.state}`]));
 const picked = (cj, extra = {}) => ({ claudeJson: pickClaudeJson(cj), installed: null, userSettings: null, mcpJson: null, settings: null, settingsLocal: null, ...extra });
 
@@ -40,6 +41,36 @@ test('the same name in several scopes is one row: local over .mcp.json over glob
 test('a claude.ai name in the disabled list is a cloud row; any other stale name is ignored', () => {
   const r = projectInventory(picked({ projects: { [A]: { disabledMcpServers: ['claude.ai Acme Docs', 'acme_gone', 'claude.aiX'] } } }), { path: A });
   assert.deepEqual(r.servers, [{ id: 'cloud:claude.ai Acme Docs', name: 'claude.ai Acme Docs', source: 'cloud', state: 'off' }]);
+});
+
+test('a recorded claude.ai connector is listed in every project: off where disabled, on elsewhere, counted by the panel', () => {
+  const cj = pickClaudeJson({ claudeAiMcpEverConnected: ['claude.ai Acme Docs'], projects: { [A]: { disabledMcpServers: ['claude.ai Acme Docs'] }, [B]: {}, [C]: {} } });
+  const inv = inventory({ claudeJson: cj, projects: [{ key: 'x/a', path: A }, { key: 'x/b', path: B }, { key: 'x/c', path: C }] });
+  assert.equal(names(inv, 'x/a')['claude.ai Acme Docs'], 'cloud:off');
+  assert.equal(names(inv, 'x/b')['claude.ai Acme Docs'], 'cloud:on');
+  assert.equal(names(inv, 'x/c')['claude.ai Acme Docs'], 'cloud:on');
+  const u = mcpUsers(inv, 'cloud:claude.ai Acme Docs');
+  assert.equal(u.n, 3);
+  assert.equal(u.on, 2);
+  assert.equal(mcpCountsText(u), 'used by 3 projects \u00b7 on in 2');
+});
+
+test('the picker keeps only strings that start with "claude.ai " from claudeAiMcpEverConnected', () => {
+  assert.deepEqual(pickClaudeJson({ claudeAiMcpEverConnected: ['claude.ai Acme Docs', 7, { a: 1 }, 'acme_local', 'claude.aiX'] }).cloud, ['claude.ai Acme Docs']);
+  assert.deepEqual(pickClaudeJson({}).cloud, []);
+});
+
+test('a recorded connector is on from projectInventory alone, with no entry for the project', () => {
+  const r = projectInventory(picked({ claudeAiMcpEverConnected: ['claude.ai Acme Docs'] }), { path: C });
+  assert.deepEqual(r.servers, [{ id: 'cloud:claude.ai Acme Docs', name: 'claude.ai Acme Docs', source: 'cloud', state: 'on' }]);
+});
+
+test('the connector record reaches the page as names only: no url, no token', () => {
+  const text = JSON.stringify({ claudeAiMcpEverConnected: ['claude.ai Acme Docs'], oauthAccount: { accessToken: 'acme-token-123' }, other: { url: 'https://acme.example/mcp' } });
+  const out = JSON.stringify(pickClaudeJson(parseNoSecrets(text)));
+  assert.ok(out.includes('claude.ai Acme Docs'));
+  assert.ok(!out.includes('https://'));
+  assert.ok(!out.includes('acme-token-123'));
 });
 
 test('approval is read from the settings layers too: enabledMcpjsonServers and enableAllProjectMcpServers', () => {

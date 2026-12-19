@@ -137,6 +137,15 @@ export function kpMcpOf(all, key) {
   const mine = all.projects?.[key];
   return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], recorded: mine?.recorded === true, brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])) };
 }
+// Why a server's switch can't be used, or '': a row kept in ~/.claude.json is switched in this project's entry there, which Claude makes
+// the first time it runs in the folder (lib/mcp-switch.mjs never creates one).
+export const mcpWhyNot = (source, recorded) => (source !== 'mcpjson' && !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');
+// What approving a repo's .mcp.json server does, said before it is done: its name only (never its command, url or env).
+export const mcpApproveText = name => `Approving lets Claude start ${name} from this repo's .mcp.json when a session starts here.`;
+// Why a diamond round the hub won't switch its server, or '': it never approves a not-approved one (the map has no room for the
+// sentence above, so that is left to the panel row, which shows it).
+export const mcpSatWhyNot = (row, recorded) => (row.source === 'mcpjson' && row.state === 'pending'
+  ? `${mcpApproveText(row.name)} Approve it with its switch in the side panel.` : mcpWhyNot(row.source, recorded));
 // Pure: what a plugin brings in words ('3 skills · 5 agents · hooks', zeros left out), 'nothing found' for none or unknown.
 export function bringsText(b) {
   const parts = b ? [['skill', b.skills], ['agent', b.agents], ['command', b.commands]].filter(([, n]) => n > 0).map(([w, n]) => `${n} ${w}${n === 1 ? '' : 's'}`) : [];

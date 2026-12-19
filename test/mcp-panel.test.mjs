@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { kpMcpOf, bringsText, whereText } from '../public/knowledge-panel.mjs';
+import { kpMcpOf, bringsText, whereText, mcpApproveText, mcpSatWhyNot } from '../public/knowledge-panel.mjs';
 
 // project-panel.mjs imports the page's absolute '/…' modules, so node can't load it: its markup is pinned by reading the source.
 const panel = await readFile(new URL('../public/project-panel.mjs', import.meta.url), 'utf8');
@@ -80,4 +80,17 @@ test('a not-approved repo server says in words what approving does, naming the s
   assert.ok(pending.includes('role="switch"'));
   assert.ok(!draw([{ id: 'mcpjson:acme_repo', name: 'acme_repo', source: 'mcpjson', state: 'on' }]).includes('Approving lets Claude'));
   assert.ok(draw([{ id: 'mcpjson:<b>x', name: '<b>x', source: 'mcpjson', state: 'pending' }]).includes(sentence('&lt;b&gt;x')), 'the name is escaped');
+});
+
+test('a diamond round the hub never approves a repo .mcp.json server: it says what approving does and points at the panel switch', () => {
+  const sentence = "Approving lets Claude start acme_unasked from this repo's .mcp.json when a session starts here.";
+  assert.equal(mcpApproveText('acme_unasked'), sentence);
+  const why = mcpSatWhyNot({ name: 'acme_unasked', source: 'mcpjson', state: 'pending' }, true);
+  assert.ok(why.startsWith(sentence) && /side panel/.test(why));
+  assert.equal(mcpSatWhyNot({ name: 'acme_repo', source: 'mcpjson', state: 'on' }, true), '', 'an approved one switches off from the map');
+  assert.equal(mcpSatWhyNot({ name: 'acme_repo', source: 'mcpjson', state: 'off' }, true), '', 'one switched off here (already approved) goes back on');
+  assert.match(mcpSatWhyNot({ name: 'acme', source: 'global', state: 'on' }, false), /no record of this folder/);
+  assert.equal(mcpSatWhyNot({ name: 'acme', source: 'global', state: 'off' }, true), '');
+  assert.match(app, /function kmSwitchSat\(h\) \{[\s\S]*?const why = mcpSatWhyNot\(row, inv\.recorded\);\r?\n  if \(why\) \{ toast\(why/, 'the map asks the same helper before it switches');
+  assert.ok(panel.includes('mcpApproveText(esc(s.name))'), 'the panel row says the same sentence');
 });

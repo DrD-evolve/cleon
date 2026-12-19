@@ -9,8 +9,8 @@ import { defaultPlacement, clampRect, clampRects, dragRect, resizeRect, readFloa
 import { dayLayout, emptyNote, unplaced, limitsChanged, hasCleared, taskProject, boxItems, pairable, putMode, MAX_TASKS, norm, inFocus, focusNow, nextBoundary, splitNotices, seenAfter, localDay, minuteAt, deltaMinutes, MIN_LEN, hhmm as hm } from '/today-layout.mjs';
 import { applySeen, nodeSteps, pipClass, stepArtifact, stepTimes, stepDurations, nodeTiming, fmtClock, fmtDur, pipsLabel, NODE_LOOP } from '/flow-pips.mjs';
 import { fanLayout, fanRoom, fanSeq, fitName, FAN } from '/fan-layout.mjs';
-import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex, kpMcpOf } from '/knowledge-panel.mjs';
-import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpMcpHtml, MCP_SOURCES, mcpSwitch, mcpSwitchOf, mcpWhyNot, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
+import { liveRecents, relatedProjects, linkReasons, linkWhy, panelIndex, kpMcpOf, mcpSatWhyNot } from '/knowledge-panel.mjs';
+import { KM_GROUP, KP_PAGE, PMAP_APPS, kpProjectHtml, kpMcpHtml, MCP_SOURCES, mcpSwitch, mcpSwitchOf, kpGitHtml, kpRelHtml, kpRowsHtml, kpCopyPath, pmapOpen } from '/project-panel.mjs';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -3128,7 +3128,7 @@ function kmTipHtml(h) {
     const s = km.mcp?.servers.find(x => x.id === h.id), sub = kmSubject(), mine = sub && km.mcp.projects[lay.hubs[sub.hub].key]?.servers.find(x => x.id === h.id);
     if (!s) return '';
     return `<b>${esc(s.name)}</b><div class="m">MCP server · ${esc(MCP_SOURCES.find(([id]) => id === s.source)?.[1] ?? s.source)}</div>`
-      + (mine ? `<div class="m">${esc(lay.hubs[sub.hub].t.name)}: ${mine.state === 'pending' ? 'not approved' : esc(mine.state)}${h.sat ? ' · click to switch' : ''}</div>` : '');
+      + (mine ? `<div class="m">${esc(lay.hubs[sub.hub].t.name)}: ${mine.state === 'pending' ? 'not approved' : esc(mine.state)}${h.sat ? (mine.state === 'pending' ? ' · approve it in the side panel' : ' · click to switch') : ''}</div>` : '');
   }
   const r = lay.rim[h.i], t = r.t, head = `<b>${esc(t.name)}</b><div class="m">${esc(KM_SRC[t.src]?.[1] ?? t.src)} · ${esc(t.topic)} · ${esc(kmAge(t.mtime))}</div>`;
   if (r.uncharted) return `${head}<div>Orbits no project: nothing names it or links to it.</div>`;
@@ -3322,12 +3322,13 @@ async function kpSwitch(b, key) {
   if (!done) { if (b.isConnected) b.disabled = false; return; }
   kpBody.querySelector(`[data-${s.kind}="${CSS.escape(s.id)}"] [data-sw]`)?.focus();
 }
-// A click on a diamond round the hub: the other state of that server for that project.
+// A click on a diamond round the hub: the other state of that server for that project. A not-approved .mcp.json server is not
+// approved from here: the toast says what approving does and points at the panel row's switch.
 function kmSwitchSat(h) {
   const sub = kmSubject(), hub = sub && km.lay.hubs[sub.hub], inv = hub && km.mcp?.projects[hub.key], row = inv?.servers.find(x => x.id === h.id);
   if (!row) return;
-  const why = mcpWhyNot(row.source, inv.recorded);
-  if (why) { toast(why, true); return; }
+  const why = mcpSatWhyNot(row, inv.recorded);
+  if (why) { toast(why, true, 8000); return; }
   kmMcpSwitch(hub.key, 'server', row.id, row.state !== 'on');
 }
 // The MCP groups drawn again in place, so the panel's scroll and open sections stay.

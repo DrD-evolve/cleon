@@ -12,7 +12,7 @@
 //   full         the project page's address, for the side panel's "Full view" link; null on the page itself
 // Every name, title, topic and why is set escaped: vault pages and memory notes are untrusted text.
 import { KM_SRC, KM_HOW, PMAP_STATE, pmapState } from '/page-palette.mjs';
-import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder, bringsText, whereText } from '/knowledge-panel.mjs';
+import { bashPath, bashArg, linkReasons, linkWhy, relatedProjects, relatedPage, orbitingOrder, bringsText, whereText, mcpWhyNot, mcpApproveText } from '/knowledge-panel.mjs';
 
 export const KM_GROUP = { docs: 'Docs & decisions', comms: 'Comms & meetings', outputs: 'Outputs', memory: 'Claude memory' };
 export const KP_PAGE = 25, KP_RELATED = 5;
@@ -54,9 +54,7 @@ export function kpProjectHtml(ctx, hub) {
 export const MCP_SOURCES = [['global', 'All projects'], ['local', 'This project only'], ['mcpjson', "Repo's .mcp.json"], ['plugin', 'From a plugin'], ['cloud', 'claude.ai']];
 const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not approved', 'working'] };
 export const MCP_NOTE = 'A switch changes this project only. Claude sessions started here from now on use it; running sessions keep what they loaded.';
-// Why a server's switch can't be used, or '': a row kept in ~/.claude.json is switched in this project's entry there, which Claude makes
-// the first time it runs in the folder (lib/mcp-switch.mjs never creates one).
-export const mcpWhyNot = (source, recorded) => (source !== 'mcpjson' && !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');
+export { mcpWhyNot }; // (knowledge-panel.mjs, where the tests can load it)
 // A switch's button: it says on or off itself (aria-checked) and asks for the other; `why` disables it.
 const mcpSwitchHtml = (esc, name, state, why) => `<button type="button" class="mcp-sw" data-sw role="switch" aria-checked="${state === 'on'}" aria-label="${esc(name)}, this project"`
   + ` title="${esc(why || (state === 'on' ? `Turn ${name} off for this project` : state === 'pending' ? `Not approved: turning ${name} on approves it for this project` : `Turn ${name} on for this project`))}"${why ? ' disabled' : ''}></button>`;
@@ -89,7 +87,7 @@ export function kpMcpHtml(ctx) {
       const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off;
       servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, mcpWhyNot(s.source, mcp.recorded))}`
         // Approving runs what the repo supplies, so it is said in words, not only in a tooltip (the name only: no command, url or env is held).
-        + `${s.state === 'pending' ? `<span class="kp-why">Approving lets Claude start ${esc(s.name)} from this repo's .mcp.json when a session starts here.</span>` : ''}</div>`);
+        + `${s.state === 'pending' ? `<span class="kp-why">${mcpApproveText(esc(s.name))}</span>` : ''}</div>`);
     }
   }
   const plugins = (mcp?.plugins ?? []).map(p => {

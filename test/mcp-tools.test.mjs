@@ -101,3 +101,39 @@ test('scanTools reads only what a transcript gained, skips excluded paths and ne
     assert.deepEqual(toolsFor('acme', await scanTools(args)).tools, [{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('a record whose folder cannot be checked against the exclusion is skipped', () => {
+  const st = blank(), bare = JSON.parse(delta('2026-12-03T10:00:00Z', ['mcp__acme_hidden__x']));
+  delete bare.cwd;
+  scanToolLines([JSON.stringify(bare)], st, /acme-secret/);
+  assert.equal(toolsFor('acme_hidden', mergeTools([st])), null);
+});
+
+test('a server whose key holds a double underscore or ends in one gets its own tools back', () => {
+  const st = blank();
+  scanToolLines([delta('2026-12-03T10:00:00Z', ['mcp__acme__dev___get', 'mcp__my-srv___list', 'mcp__acme__plain'], { mcp__acme__dev___get: 'gets' })], st, NONE);
+  const m = mergeTools([st]);
+  assert.equal(mcpKey('acme (dev)'), 'acme__dev_');
+  assert.deepEqual(toolsFor('acme (dev)', m).tools, [{ name: 'get', desc: 'gets' }]);
+  assert.deepEqual(toolsFor('my-srv.', m).tools, [{ name: 'list' }]);
+});
+
+test('two scans at once share one read, so a transcript is read once and its offset moves once', async () => {
+  const tmp = mkdtempSync(join(os.tmpdir(), 'cleon-tools-'));
+  try {
+    mkdirSync(join(tmp, 'p'));
+    const f = join(tmp, 'p', 'one.jsonl');
+    writeFileSync(f, `${delta('2026-12-03T10:00:00Z', ['mcp__acme__a'])}\n`);
+    let n = 0, t = 0;
+    const args = { dir: tmp, exclude: NONE, now: () => t, state: new Map(), open: async (p, m) => { n++; return open(p, m); } };
+    await scanTools(args);
+    appendFileSync(f, `${delta('2026-12-04T10:00:00Z', ['mcp__acme__b'])}\n`);
+    t = 40_000;
+    const [x, y] = await Promise.all([scanTools(args), scanTools(args)]);
+    assert.equal(n, 2);
+    assert.equal(x, y);
+    appendFileSync(f, `${delta('2026-12-05T10:00:00Z', ['mcp__acme__c'])}\n`);
+    t = 80_000;
+    assert.deepEqual(toolsFor('acme', await scanTools(args)).tools, [{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});

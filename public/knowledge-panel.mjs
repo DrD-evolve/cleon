@@ -141,5 +141,5 @@ export function bringsText(b) {
   if (b?.hooks) parts.push('hooks');
   return parts.length ? parts.join(' · ') : 'nothing found';
 }
-// Pure: where a plugin's on/off is set.
-export const whereText = setIn => (setIn === 'user' ? 'from your settings, all projects' : setIn === 'project' || setIn === 'local' ? 'set for this project' : 'not enabled');
+// Pure: where a plugin's on/off is set (null: no settings file names it, so its own default holds, on unless it says otherwise).
+export const whereText = setIn => (setIn === 'user' ? 'from your settings, all projects' : setIn === 'project' || setIn === 'local' ? 'set for this project' : 'not set anywhere: its default');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import os from 'node:os';
-import { parseNoSecrets, pickClaudeJson, pickSettings, pickMcpJson, pickInstalled, projectInventory, inventory, jsonReader, countBrings, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
+import { parseNoSecrets, pickClaudeJson, pickSettings, pickMcpJson, pickInstalled, projectInventory, inventory, jsonReader, countBrings, pluginMeta, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
 import { excludePattern } from '../lib/config.mjs';
 
 const tmp = mkdtempSync(join(os.tmpdir(), 'cleon-mcpinv-'));
@@ -58,12 +58,58 @@ test('plugins: on from user settings, off in settings.local.json (setIn local), 
     'acme-none@mkt': [{ scope: 'user', installPath: '/x/n' }] } });
   const base = { claudeJson: pickClaudeJson({ projects: { [A]: {}, [B]: {} } }), installed, userSettings: pickSettings({ enabledPlugins: { 'acme-user@mkt': true, 'acme-proj@mkt': true } }) };
   const a = projectInventory({ ...base, settingsLocal: pickSettings({ enabledPlugins: { 'acme-user@mkt': false } }) }, { path: A });
-  assert.deepEqual(a.plugins, [{ id: 'acme-none@mkt', on: false, setIn: null }, { id: 'acme-proj@mkt', on: true, setIn: 'user' }, { id: 'acme-user@mkt', on: false, setIn: 'local' }]);
+  assert.deepEqual(a.plugins, [{ id: 'acme-none@mkt', on: true, setIn: null }, { id: 'acme-proj@mkt', on: true, setIn: 'user' }, { id: 'acme-user@mkt', on: false, setIn: 'local' }]);
   const b = projectInventory(base, { path: B });
   assert.deepEqual(b.plugins.map(p => p.id), ['acme-none@mkt', 'acme-user@mkt']);
   assert.deepEqual(b.plugins.find(p => p.id === 'acme-user@mkt'), { id: 'acme-user@mkt', on: true, setIn: 'user' });
   const c = projectInventory({ ...base, settings: pickSettings({ enabledPlugins: { 'acme-user@mkt': false } }) }, { path: B });
   assert.equal(c.plugins.find(p => p.id === 'acme-user@mkt').setIn, 'project');
+});
+
+test('a plugin no settings file names is on, unless its plugin.json says defaultEnabled: false', () => {
+  const installed = pickInstalled({ plugins: { 'acme-a@mkt': [{ scope: 'user' }], 'acme-b@mkt': [{ scope: 'user' }] } });
+  const meta = new Map([['acme-b@mkt', { servers: [], defaultOn: false }]]);
+  const r = projectInventory({ ...picked({}), installed, meta }, { path: A });
+  assert.deepEqual(r.plugins, [{ id: 'acme-a@mkt', on: true, setIn: null }, { id: 'acme-b@mkt', on: false, setIn: null }]);
+  const set = projectInventory({ ...picked({}), installed, meta, settingsLocal: pickSettings({ enabledPlugins: { 'acme-b@mkt': true } }) }, { path: A });
+  assert.deepEqual(set.plugins[1], { id: 'acme-b@mkt', on: true, setIn: 'local' });
+});
+
+test("an enabled plugin's own servers are the project's, named plugin:<plugin>:<server>; a disabled plugin's are not", () => {
+  const installed = pickInstalled({ plugins: { 'acme-p@mkt': [{ scope: 'user' }], 'acme-q@mkt': [{ scope: 'user' }] } });
+  const meta = new Map([['acme-p@mkt', { servers: ['db', 'web'] }], ['acme-q@mkt', { servers: ['other'] }]]);
+  const r = projectInventory({ ...picked({ mcpServers: { acme_global: {} }, projects: { [A]: { disabledMcpServers: ['plugin:acme-p:web'] } } }), installed, meta,
+    userSettings: pickSettings({ enabledPlugins: { 'acme-q@mkt': false } }) }, { path: A });
+  assert.deepEqual(r.servers.map(s => `${s.id}=${s.state}`), ['global:acme_global=on', 'plugin:plugin:acme-p:db=on', 'plugin:plugin:acme-p:web=off']);
+});
+
+test('pluginMeta reads server names from .mcp.json and plugin.json (map, path, array), names only, never out of the plugin', async () => {
+  const d = join(tmp, 'plugm');
+  put(join(d, '.mcp.json'), { mcpServers: { root_srv: { command: 'acme-secret-cmd', env: { T: 'TOK' } } } });
+  put(join(d, 'more.json'), { extra_srv: { url: 'https://acme.invalid/?token=TOK' } });
+  put(join(tmp, 'outside.json'), { mcpServers: { escaped_srv: {} } });
+  put(join(d, '.claude-plugin', 'plugin.json'), { name: 'acme', defaultEnabled: false, mcpServers: [{ inline_srv: { headersHelper: 'echo TOK' } }, './more.json', '../../outside.json'] });
+  const m = await pluginMeta(d);
+  assert.deepEqual(m, { servers: ['extra_srv', 'inline_srv', 'root_srv'], defaultOn: false });
+  assert.ok(!JSON.stringify(m).includes('TOK'));
+  put(join(tmp, 'plugm2', '.claude-plugin', 'plugin.json'), { name: 'acme2', mcpServers: { only: {} } });
+  assert.deepEqual(await pluginMeta(join(tmp, 'plugm2')), { servers: ['only'], defaultOn: undefined });
+  assert.deepEqual(await pluginMeta(join(tmp, 'nope')), { servers: [], defaultOn: undefined });
+});
+
+test('a later layer\'s enableAllProjectMcpServers: false overrides an earlier true', () => {
+  const r = projectInventory(picked({}, { mcpJson: ['acme_a'], userSettings: pickSettings({ enableAllProjectMcpServers: true }), settingsLocal: pickSettings({ enableAllProjectMcpServers: false }) }), { path: A });
+  assert.deepEqual(r.servers.map(s => s.state), ['pending']);
+});
+
+test('two ~/.claude.json keys for one folder: the forward-slash spelling of the path wins, else the last', () => {
+  const fwd = A.replace(/\\/g, '/'), back = A.replace(/\//g, '\\');
+  const cj = { projects: { [back]: { disabledMcpServers: [] }, [fwd]: { disabledMcpServers: ['acme_g'] } }, mcpServers: { acme_g: {} } };
+  assert.equal(projectInventory(picked(cj), { path: A }).servers[0].state, 'off');
+  const cj2 = { projects: { [fwd]: { disabledMcpServers: ['acme_g'] }, [back]: {} }, mcpServers: { acme_g: {} } };
+  assert.equal(projectInventory(picked(cj2), { path: A }).servers[0].state, 'off');
+  const cj3 = { projects: { [back.toUpperCase()]: {}, [back]: { disabledMcpServers: ['acme_g'] } }, mcpServers: { acme_g: {} } };
+  assert.equal(projectInventory(picked(cj3), { path: back.toLowerCase() }).servers[0].state, 'off', 'no exact spelling: the last');
 });
 
 test('project paths match ~/.claude.json keys by slash and case', () => {

@@ -27,7 +27,7 @@ test('whereText says where a plugin is set', () => {
   assert.equal(whereText('user'), 'from your settings, all projects');
   assert.equal(whereText('project'), 'set for this project');
   assert.equal(whereText('local'), 'set for this project');
-  assert.equal(whereText(null), 'not enabled');
+  assert.equal(whereText(null), 'not set anywhere: its default');
 });
 
 test('the panel escapes every name and the groups are not document sections; the map ignores a click on the orbit', () => {

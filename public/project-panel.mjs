@@ -51,7 +51,7 @@ export function kpProjectHtml(ctx, hub) {
 }
 // The MCP servers and plugins groups, after the document groups (same markup, but their rows are not documents: no kp.lists
 // entry, no "show more"). Each carries data-mcpg so a redraw can swap both without redrawing the panel.
-export const MCP_SOURCES = [['global', 'All projects'], ['local', 'This project only'], ['mcpjson', "Repo's .mcp.json"], ['cloud', 'claude.ai']];
+export const MCP_SOURCES = [['global', 'All projects'], ['local', 'This project only'], ['mcpjson', "Repo's .mcp.json"], ['plugin', 'From a plugin'], ['cloud', 'claude.ai']];
 const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not approved', 'working'] };
 export function kpMcpHtml(ctx) {
   const { esc, kp, pal, mcp } = ctx, group = (g, glyph, label, rows, on, total) => {

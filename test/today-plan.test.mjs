@@ -864,3 +864,18 @@ test('the prompt\'s example reply has no two boxes that overlap (rule 3), with o
     ex.forEach(([s], n) => n && assert.ok(s >= ex[n - 1][1], `${ex[n - 1]} overlaps ${ex[n]}`));
   }
 });
+
+test('hideExcludedProjects: a meeting subject naming an excluded project is replaced, its times kept; a look-alike is kept', () => {
+  const pat = /[\\/]acme-secret[\\/]/i;
+  const plan = { day: DAY, boxes: [], items: [], opportunities: [], outcomes: [],
+    meetings: [{ subject: 'Sync on acme-secret rollout', start: at(10), end: at(11), tentative: true }, { subject: 'acme-secretary lunch', start: at(12), end: at(13), tentative: false }, { subject: 'Standup', start: at(14), end: at(15), tentative: false }] };
+  const before = structuredClone(plan);
+  const r = hideExcludedProjects(plan, pat);
+  assert.deepEqual(r.meetings.map(m => m.subject), ['(subject hidden)', 'acme-secretary lunch', 'Standup']);
+  assert.deepEqual(r.meetings[0], { subject: '(subject hidden)', start: at(10), end: at(11), tentative: true }, 'times and tentative are kept');
+  assert.equal(r.meetings[1], plan.meetings[1]);
+  assert.deepEqual(plan, before, 'the saved plan is not changed');
+  assert.equal(hideExcludedProjects({ ...plan, meetings: plan.meetings.slice(1) }, pat).meetings.length, 2);
+  const same = { ...plan, meetings: plan.meetings.slice(1) };
+  assert.equal(hideExcludedProjects(same, pat), same, 'nothing matches: the same plan');
+});

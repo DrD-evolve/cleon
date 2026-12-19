@@ -19,7 +19,7 @@ const NONE = /(?!)/, SECRET = 'acme-secret-cmd-7c1';
 const put = (p, o) => { mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, typeof o === 'string' ? o : JSON.stringify(o)); };
 const FULL = 'plugin:demo:alpha';
 
-function setup({ trusted = true, local, shared, manifest = {}, userSettings, market, marketName = 'acme' } = {}) {
+function setup({ trusted = true, local, shared, manifest = {}, userSettings, market, marketName = 'acme', managed } = {}) {
   const dir = join(top, `t${++seq}`), home = join(dir, 'home'), path = join(dir, 'acme-app'), fwd = path.replace(/\\/g, '/');
   put(join(home, '.claude.json'), { projects: { [fwd]: { hasTrustDialogAccepted: trusted } } });
   const plug = join(path, '.claude', 'skills', 'demo');
@@ -28,14 +28,16 @@ function setup({ trusted = true, local, shared, manifest = {}, userSettings, mar
   if (local) put(join(path, '.claude', 'settings.local.json'), local);
   if (shared) put(join(path, '.claude', 'settings.json'), shared);
   if (userSettings) put(join(home, '.claude', 'settings.json'), userSettings);
+  const managedDir = managed ? join(dir, 'managed') : undefined;
+  if (managed) put(join(managedDir, 'managed-settings.json'), managed);
   if (market) {
     const m = join(home, '.claude', 'plugins', 'cache', 'acme-mkt-plug');
     put(join(m, '.mcp.json'), { mcpServers: { beta: { command: 'acme-cmd' } } });
     put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { [`${marketName}@mkt`]: [{ scope: market === 'other' ? 'local' : 'project', projectPath: market === 'other' ? join(dir, 'elsewhere') : path, installPath: m }] } });
   }
   const project = { key: `tools/acme-app-${seq}`, path };
-  const inv = async () => projectInventory(await readSources({ home, project, exclude: NONE }), project);
-  const sw = o => switchMcp({ home, exclude: NONE, project, ...o });
+  const inv = async () => projectInventory(await readSources({ home, project, exclude: NONE, managedDir }), project);
+  const sw = o => switchMcp({ home, exclude: NONE, managedDir, project, ...o });
   return { home, path, project, inv, sw, localFile: join(path, '.claude', 'settings.local.json') };
 }
 const state = (r, name = FULL) => r.servers.find(s => s.name === name)?.state;
@@ -202,4 +204,31 @@ test('/api/mcp keeps the repo plugins of a project 30 s, like its other reads', 
   assert.equal((await read()).projects[t.project.key].plugins.length, 1);
   at += 2_000;
   assert.equal((await read()).projects[t.project.key].plugins.length, 2);
+});
+
+test('policy reaches a repo plugin server: a deny list hides it and its switch is refused as blocked, nothing written', async () => {
+  const s = setup({ shared: { deniedMcpServers: [{ serverName: FULL }] } });
+  assert.equal(state(await s.inv()), undefined);
+  const r = await s.sw({ kind: 'server', id: `plugin:${FULL}`, on: true });
+  assert.deepEqual([r.ok, r.status], [false, 409]);
+  assert.match(r.reason, /^Blocked by policy/);
+  assert.equal(existsSync(s.localFile), false);
+});
+
+test('policy reaches a repo plugin server: managed disabledMcpjsonServers forces it off and its switch is refused, nothing written', async () => {
+  const s = setup({ local: { enabledMcpjsonServers: [FULL] }, managed: { disabledMcpjsonServers: [FULL] } });
+  const before = readFileSync(s.localFile, 'utf8');
+  assert.deepEqual((await s.inv()).servers.find(x => x.name === FULL), { id: `plugin:${FULL}`, name: FULL, source: 'plugin', approval: true, state: 'off', policy: 'forced' });
+  const r = await s.sw({ kind: 'server', id: `plugin:${FULL}`, on: true });
+  assert.deepEqual([r.ok, r.status], [false, 409]);
+  assert.match(r.reason, /^Set by policy/);
+  assert.equal(readFileSync(s.localFile, 'utf8'), before);
+});
+
+test('policy reaches a repo plugin: managed enabledPlugins turns it off and marks it, and an allowlist leaves its server unsure', async () => {
+  const off = await setup({ local: { enabledPlugins: { 'demo@skills-dir': true } }, managed: { enabledPlugins: { 'demo@skills-dir': false } } }).inv();
+  assert.deepEqual(off.plugins, [{ id: 'demo@skills-dir', on: false, setIn: 'managed', policy: true }]);
+  assert.equal(state(off), undefined);
+  const listed = await setup({ local: { enabledMcpjsonServers: [FULL] }, managed: { allowedMcpServers: [{ serverName: 'acme-other' }] } }).inv();
+  assert.deepEqual([state(listed), listed.servers.find(x => x.name === FULL)?.policy], ['on', 'unknown']);
 });

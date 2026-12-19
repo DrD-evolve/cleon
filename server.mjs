@@ -25,6 +25,7 @@ import { spansByTicket, ticketModels } from './lib/stepmodel.mjs';
 import adapter from './lib/adapters/index.mjs';
 import { PEERS_SRC, HEADLESS, HERDR_SESSION, PROJECT_LIST } from './lib/config.mjs';
 import { parsePeers, peerSource, ref, mergeList, mergeOrchestrators, mergeActivity, mergeWorkers, mergeStepModels, mergeHerdr, peerRuns, peerReviewOnly, peerSamples, peerCounts } from './lib/peers.mjs';
+import { readInventory } from './lib/mcp-inventory.mjs';
 import { buildIndex, stillIndexed, redactor, fileId } from './lib/knowledge.mjs';
 import { buildText, search } from './lib/search.mjs';
 import { matcher, MAX_FAILS } from './lib/belt-match.mjs';
@@ -696,6 +697,10 @@ const routes = {
     peers: peerCounts(PEERS.map(p => p.status()), new Set(fromPeers('/api/step-models').map(p => p.name)), '/api/step-models') }),
   '/api/activity': async q => activity(Number(q.get('rev')) || 0, Number(q.get('at')) || 0),
   '/api/knowledge': async q => ({ root: ROOT, tree: (await getIndex(q.get('refresh') === '1')).tree }),
+  // Which MCP servers and plugins each project sees and whether they are on: names, source and state only (lib/mcp-inventory.mjs),
+  // read from this machine's home and each listed project. Not forwarded to peers.
+  '/api/mcp': async () => readInventory({ home: homedir(), exclude: EXCLUDE,
+    projects: ((await getIndex()).tree.children ?? []).flatMap(c => (c.children ?? []).map(p => ({ key: `${p.category}/${p.name}`, path: p.path }))) }),
   // Names and text of the current index (waiting for its text to be read, the first time). Snippets are plain text.
   '/api/knowledge/search': async q => search(await (await getIndex()).text, q.get('q')),
 };

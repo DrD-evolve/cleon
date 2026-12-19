@@ -1,0 +1,141 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { join } from 'node:path';
+import os from 'node:os';
+import { parseNoSecrets, pickClaudeJson, pickSettings, pickMcpJson, pickInstalled, projectInventory, inventory, jsonReader, countBrings, readInventory, sharedState } from '../lib/mcp-inventory.mjs';
+import { excludePattern } from '../lib/config.mjs';
+
+const tmp = mkdtempSync(join(os.tmpdir(), 'cleon-mcpinv-'));
+const put = (p, o) => { mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, typeof o === 'string' ? o : JSON.stringify(o)); };
+process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
+
+const A = join(tmp, 'dev', 'acme-one'), B = join(tmp, 'dev', 'acme-two');
+const names = (inv, key) => Object.fromEntries(inv.projects[key].servers.map(s => [s.name, `${s.source}:${s.state}`]));
+const picked = (cj, extra = {}) => ({ claudeJson: pickClaudeJson(cj), installed: null, userSettings: null, mcpJson: null, settings: null, settingsLocal: null, ...extra });
+
+test('a global, a project-only and a .mcp.json server resolve with their states', () => {
+  const src = picked({ mcpServers: { acme_global: {} }, projects: { [A]: { mcpServers: { acme_local: {} }, enabledMcpjsonServers: ['acme_ok'], disabledMcpjsonServers: ['acme_no'] } } },
+    { mcpJson: pickMcpJson({ mcpServers: { acme_ok: {}, acme_new: {}, acme_no: {} } }) });
+  const r = projectInventory(src, { path: A });
+  assert.deepEqual(Object.fromEntries(r.servers.map(s => [s.name, `${s.source}:${s.state}`])),
+    { acme_global: 'global:on', acme_local: 'local:on', acme_ok: 'mcpjson:on', acme_new: 'mcpjson:pending', acme_no: 'mcpjson:off' });
+  assert.deepEqual(r.servers.map(s => s.source), ['global', 'local', 'mcpjson', 'mcpjson', 'mcpjson']); // grouped by source
+});
+
+test('disabledMcpServers switches a global server off for that project only', () => {
+  const cj = { mcpServers: { acme_global: {} }, projects: { [A]: { disabledMcpServers: ['acme_global'] }, [B]: {} } };
+  const inv = inventory({ claudeJson: pickClaudeJson(cj), projects: [{ key: 'x/a', path: A }, { key: 'x/b', path: B }] });
+  assert.equal(names(inv, 'x/a').acme_global, 'global:off');
+  assert.equal(names(inv, 'x/b').acme_global, 'global:on');
+});
+
+test('the same name in several scopes is one row: local over .mcp.json over global', () => {
+  const both = projectInventory(picked({ mcpServers: { dup: {} }, projects: { [A]: { mcpServers: { dup: {} } } } }, { mcpJson: ['dup'] }), { path: A });
+  assert.deepEqual(both.servers.map(s => s.id), ['local:dup']);
+  const two = projectInventory(picked({ mcpServers: { dup: {} } }, { mcpJson: ['dup'], settings: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A });
+  assert.deepEqual(two.servers.map(s => `${s.source}:${s.state}`), ['mcpjson:on']);
+});
+
+test('a claude.ai name in the disabled list is a cloud row; any other stale name is ignored', () => {
+  const r = projectInventory(picked({ projects: { [A]: { disabledMcpServers: ['claude.ai Acme Docs', 'acme_gone', 'claude.aiX'] } } }), { path: A });
+  assert.deepEqual(r.servers, [{ id: 'cloud:claude.ai Acme Docs', name: 'claude.ai Acme Docs', source: 'cloud', state: 'off' }]);
+});
+
+test('approval is read from the settings layers too: enabledMcpjsonServers and enableAllProjectMcpServers', () => {
+  const mj = ['acme_a', 'acme_b'];
+  const one = projectInventory(picked({}, { mcpJson: mj, settingsLocal: pickSettings({ enabledMcpjsonServers: ['acme_a'] }) }), { path: A });
+  assert.deepEqual(one.servers.map(s => s.state), ['on', 'pending']);
+  const all = projectInventory(picked({}, { mcpJson: mj, settingsLocal: pickSettings({ enableAllProjectMcpServers: true }) }), { path: A });
+  assert.deepEqual(all.servers.map(s => s.state), ['on', 'on']);
+  const rejected = projectInventory(picked({}, { mcpJson: mj, userSettings: pickSettings({ enableAllProjectMcpServers: true }), settings: pickSettings({ disabledMcpjsonServers: ['acme_b'] }) }), { path: A });
+  assert.deepEqual(rejected.servers.map(s => s.state), ['on', 'off']);
+});
+
+test('plugins: on from user settings, off in settings.local.json (setIn local), project-scoped only in its project', () => {
+  const installed = pickInstalled({ version: 2, plugins: {
+    'acme-user@mkt': [{ scope: 'user', installPath: '/x/u' }], 'acme-proj@mkt': [{ scope: 'project', projectPath: A.replace(/\//g, '\\'), installPath: '/x/p' }],
+    'acme-none@mkt': [{ scope: 'user', installPath: '/x/n' }] } });
+  const base = { claudeJson: pickClaudeJson({ projects: { [A]: {}, [B]: {} } }), installed, userSettings: pickSettings({ enabledPlugins: { 'acme-user@mkt': true, 'acme-proj@mkt': true } }) };
+  const a = projectInventory({ ...base, settingsLocal: pickSettings({ enabledPlugins: { 'acme-user@mkt': false } }) }, { path: A });
+  assert.deepEqual(a.plugins, [{ id: 'acme-none@mkt', on: false, setIn: null }, { id: 'acme-proj@mkt', on: true, setIn: 'user' }, { id: 'acme-user@mkt', on: false, setIn: 'local' }]);
+  const b = projectInventory(base, { path: B });
+  assert.deepEqual(b.plugins.map(p => p.id), ['acme-none@mkt', 'acme-user@mkt']);
+  assert.deepEqual(b.plugins.find(p => p.id === 'acme-user@mkt'), { id: 'acme-user@mkt', on: true, setIn: 'user' });
+  const c = projectInventory({ ...base, settings: pickSettings({ enabledPlugins: { 'acme-user@mkt': false } }) }, { path: B });
+  assert.equal(c.plugins.find(p => p.id === 'acme-user@mkt').setIn, 'project');
+});
+
+test('project paths match ~/.claude.json keys by slash and case', () => {
+  const r = projectInventory(picked({ projects: { 'C:\\Dev\\Acme-One': { mcpServers: { acme_local: {} } } } }), { path: 'c:/dev/acme-one' });
+  assert.deepEqual(r.servers.map(s => s.id), ['local:acme_local']);
+});
+
+test('the orbit lists every server any project sees once, and plugin names come from the id', () => {
+  const cj = { mcpServers: { acme_global: {} }, projects: { [A]: { mcpServers: { acme_local: {} } }, [B]: {} } };
+  const inv = inventory({ claudeJson: pickClaudeJson(cj), installed: { 'acme-p@mkt': [] }, projects: [{ key: 'x/a', path: A }, { key: 'x/b', path: B }], brings: new Map([['acme-p@mkt', { skills: 1, agents: 0, commands: 0, hooks: true }]]) });
+  assert.deepEqual(inv.servers.map(s => s.id), ['global:acme_global', 'local:acme_local']);
+  assert.deepEqual(inv.plugins, [{ id: 'acme-p@mkt', name: 'acme-p', brings: { skills: 1, agents: 0, commands: 0, hooks: true } }]);
+});
+
+test('parsing drops env and headers, picks names only, and swallows a parse error', () => {
+  const o = parseNoSecrets('{"mcpServers":{"s":{"command":"acme-secret-cmd","env":{"T":"TOK"},"headers":{"a":"TOK"},"url":"https://acme.invalid"}}}');
+  assert.ok(!JSON.stringify(o).includes('TOK'));
+  assert.deepEqual(pickClaudeJson(o).servers, ['s']);
+  assert.ok(!JSON.stringify(pickClaudeJson(o)).includes('acme-secret-cmd'));
+  assert.equal(parseNoSecrets('{"a": TOK-BROKEN'), null);
+  assert.equal(parseNoSecrets(undefined), null);
+});
+
+test('jsonReader re-reads only when the size or time changes, or after the ttl', async () => {
+  const f = join(tmp, 'cache.json');
+  put(f, { mcpServers: { one: {} } });
+  let reads = 0, clock = 0;
+  const readFile = async (...a) => { reads++; return (await import('node:fs/promises')).readFile(...a); };
+  const get = jsonReader(f, { readFile }, 1000, () => clock, pickMcpJson);
+  assert.deepEqual(await get(), ['one']); await get(); await get();
+  assert.equal(reads, 1);
+  clock = 1001; await get();
+  assert.equal(reads, 2, 'after the ttl');
+  put(f, { mcpServers: { one: {}, two: {} } });
+  assert.deepEqual(await get(), ['one', 'two']);
+  assert.equal(reads, 3, 'size changed');
+  const t = new Date(Date.now() + 60_000); utimesSync(f, t, t);
+  await get();
+  assert.equal(reads, 4, 'time changed');
+  assert.equal(await jsonReader(join(tmp, 'absent.json'))(), null);
+});
+
+test('countBrings counts skills, agents, commands and hooks by listing', async () => {
+  const d = join(tmp, 'plug');
+  put(join(d, 'skills', 's1', 'SKILL.md'), 'x'); put(join(d, 'skills', 's2', 'SKILL.md'), 'x'); put(join(d, 'skills', 'empty', 'README.md'), 'x');
+  put(join(d, 'agents', 'a.md'), 'x'); put(join(d, 'agents', 'note.txt'), 'x'); put(join(d, 'commands', 'c1.md'), 'x'); put(join(d, 'commands', 'c2.md'), 'x'); put(join(d, 'commands', 'c3.md'), 'x');
+  put(join(d, '.claude-plugin', 'plugin.json'), { name: 'acme', hooks: { PreToolUse: [] } });
+  assert.deepEqual(await countBrings(d), { skills: 2, agents: 1, commands: 3, hooks: true });
+  put(join(tmp, 'plug2', 'hooks', 'hooks.json'), '{}');
+  assert.deepEqual(await countBrings(join(tmp, 'plug2')), { skills: 0, agents: 0, commands: 0, hooks: true });
+  assert.deepEqual(await countBrings(join(tmp, 'nope')), { skills: 0, agents: 0, commands: 0, hooks: false });
+});
+
+test('readInventory reads a home and projects, caches, and reads nothing of an excluded project', async () => {
+  const home = join(tmp, 'home'), P1 = join(tmp, 'dev', 'acme-ok'), P2 = join(tmp, 'dev', 'acme-secret');
+  put(join(home, '.claude.json'), { mcpServers: { acme_global: { command: 'acme-secret-cmd-9f3', env: { T: 'TOK' } } }, projects: { [P1]: { enabledMcpjsonServers: ['acme_repo'] } } });
+  put(join(home, '.claude', 'settings.json'), { enabledPlugins: { 'acme-p@mkt': true } });
+  put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'acme-p@mkt': [{ scope: 'user', installPath: join(tmp, 'plug') }] } });
+  for (const P of [P1, P2]) put(join(P, '.mcp.json'), { mcpServers: { acme_repo: { url: 'https://acme.invalid' } } });
+  const seen = [];
+  const readFile = async (f, ...a) => { seen.push(f); return (await import('node:fs/promises')).readFile(f, ...a); };
+  const state = sharedState();
+  const exclude = excludePattern('acme-secret');
+  const projects = [{ key: 'dev/acme-ok', path: P1 }, { key: 'dev/acme-secret', path: P2 }];
+  const inv = await readInventory({ home, projects, exclude }, { readFile }, state);
+  assert.deepEqual(names(inv, 'dev/acme-ok'), { acme_global: 'global:on', acme_repo: 'mcpjson:on' });
+  assert.deepEqual(inv.plugins[0].brings, { skills: 2, agents: 1, commands: 3, hooks: true });
+  assert.deepEqual(inv.projects['dev/acme-ok'].plugins, [{ id: 'acme-p@mkt', on: true, setIn: 'user' }]);
+  assert.ok(!seen.some(f => f.includes('acme-secret')), 'no file of the excluded project was read');
+  assert.deepEqual(names(inv, 'dev/acme-secret'), { acme_global: 'global:on' });
+  const n = seen.length;
+  await readInventory({ home, projects, exclude }, { readFile }, state);
+  assert.equal(seen.length, n, 'the second answer came from the cache');
+  assert.ok(!JSON.stringify(inv).includes('TOK') && !JSON.stringify(inv).includes('acme-secret-cmd') && !JSON.stringify(inv).includes('acme.invalid'));
+});

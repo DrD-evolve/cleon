@@ -3354,7 +3354,7 @@ async function kpSwitch(b, key) {
 function kmSwitchSat(h) {
   const sub = kmSubject(), hub = sub && km.lay.hubs[sub.hub], inv = hub && km.mcp?.projects[hub.key], row = inv?.servers.find(x => x.id === h.id);
   if (!row) return;
-  const why = mcpSatWhyNot(row, inv.recorded);
+  const why = mcpSatWhyNot(row, inv.recorded, inv.trusted !== false);
   if (why) { toast(why, true, 8000); return; }
   kmMcpSwitch(hub.key, 'server', row.id, row.state !== 'on');
 }

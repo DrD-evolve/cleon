@@ -54,6 +54,7 @@ export function kpProjectHtml(ctx, hub) {
 export const MCP_SOURCES = [['global', 'All projects'], ['local', 'This project only'], ['mcpjson', "Repo's .mcp.json"], ['plugin', 'From a plugin'], ['cloud', 'claude.ai']];
 const MCP_STATE = { on: ['on', 'ok'], off: ['off', 'muted2'], pending: ['not approved', 'working'] };
 export const MCP_NOTE = 'A switch changes this project only. Claude sessions started here from now on use it; running sessions keep what they loaded.';
+export const MCP_UNTRUSTED_NOTE = "Not trusted: Claude Code hasn't been trusted in this folder, so this repo's own approvals of its .mcp.json servers don't count here.";
 export { mcpWhyNot }; // (knowledge-panel.mjs, where the tests can load it)
 // A switch's button: it says on or off itself (aria-checked) and asks for the other; `why` disables it.
 const mcpSwitchHtml = (esc, name, state, why, who = 'this project') => `<button type="button" class="mcp-sw" data-sw role="switch" aria-checked="${state === 'on'}" aria-label="${esc(name)}, ${esc(who)}"`
@@ -75,9 +76,9 @@ export async function mcpSwitch(project, kind, id, on) {
 export function kpServerHtml(ctx, server, users, names) {
   const { esc, pal } = ctx, label = MCP_SOURCES.find(([k]) => k === server.source)?.[1] ?? server.source;
   const rows = users.rows.map(r => {
-    const [word, tone] = MCP_STATE[r.state] ?? MCP_STATE.off, name = names.get(r.key) ?? r.key, why = mcpWhyNot(r.source, r.recorded);
+    const [word, tone] = MCP_STATE[r.state] ?? MCP_STATE.off, name = names.get(r.key) ?? r.key, why = mcpWhyNot(r.source, r.recorded, r.trusted);
     return `<div class="kp-mcp" data-server="${esc(server.id)}" data-project="${esc(r.key)}" data-state="${esc(r.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, server.name, r.state, why, name)}`
-      + `${r.state === 'pending' ? `<span class="kp-why">${mcpApproveText(esc(server.name))}</span>` : ''}${why ? `<span class="kp-why">${esc(why)}</span>` : ''}</div>`;
+      + `${r.state === 'pending' && !why ? `<span class="kp-why">${mcpApproveText(esc(server.name))}</span>` : ''}${why ? `<span class="kp-why">${esc(why)}</span>` : ''}</div>`;
   });
   return `<div class="kp-head"><div class="kp-eyebrow">MCP server · ${esc(label)}</div><h3 class="kp-title"><button class="kp-again" data-srvback title="Choose again to put the map back">${esc(server.name)}</button></h3>`
     + `<div class="kp-chips"><span>${esc(mcpCountsText(users))}</span></div></div>`
@@ -98,10 +99,10 @@ export function kpMcpHtml(ctx) {
     if (!mine.length) continue;
     servers.push(`<div class="kp-topic"><span>${label}</span><span>${mine.length}</span></div>`);
     for (const s of mine) {
-      const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off;
-      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, mcpWhyNot(s.source, mcp.recorded))}`
+      const [word, tone] = MCP_STATE[s.state] ?? MCP_STATE.off, why = mcpWhyNot(s.source, mcp.recorded, mcp.trusted);
+      servers.push(`<div class="kp-mcp" data-server="${esc(s.id)}" data-state="${esc(s.state)}"><span class="kp-g">◆</span><span class="kp-name">${esc(s.name)}</span><span class="kp-chip" style="color:${pal[tone]}">${word}</span>${mcpSwitchHtml(esc, s.name, s.state, why)}`
         // Approving runs what the repo supplies, so it is said in words, not only in a tooltip (the name only: no command, url or env is held).
-        + `${s.state === 'pending' ? `<span class="kp-why">${mcpApproveText(esc(s.name))}</span>` : ''}</div>`);
+        + `${s.state === 'pending' && !why ? `<span class="kp-why">${mcpApproveText(esc(s.name))}</span>` : ''}${s.state === 'pending' && why ? `<span class="kp-why">${esc(why)}</span>` : ''}</div>`);
     }
   }
   const plugins = (mcp?.plugins ?? []).map(p => {
@@ -112,6 +113,7 @@ export function kpMcpHtml(ctx) {
   });
   return group('mcp', '◆', 'MCP servers', servers, list.filter(s => s.state === 'on').length, list.length)
     + group('plugins', '⬢', 'Plugins', plugins, (mcp?.plugins ?? []).filter(p => p.on).length, (mcp?.plugins ?? []).length)
+    + (mcp && mcp.trusted === false ? `<p class="kp-note" data-mcpg="trust">${MCP_UNTRUSTED_NOTE}</p>` : '')
     + (list.length || plugins.length ? `<p class="kp-note" data-mcpg="note">${MCP_NOTE}</p>` : '');
 }
 // The related projects, the top KP_RELATED or all of them, then the button that shows all or fewer, so every project

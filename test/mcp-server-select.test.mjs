@@ -138,3 +138,26 @@ test('the server list and the project group approve a .mcp.json server to the sa
   assert.equal((await post(await fromProjectGroup('mcpjson:acme_repo'))).ok, true);
   assert.equal(readFileSync(f, 'utf8'), viaServer);
 });
+
+test('an untrusted project shows the Not trusted line and a disabled .mcp.json switch with the reason, not the approve sentence', () => {
+  const mj = { servers: [{ id: 'mcpjson:acme_repo', name: 'acme_repo', source: 'mcpjson', state: 'pending' }], plugins: [], recorded: true };
+  const draw = trusted => kpMcpHtml({ esc, kp: { open: new Set() }, pal, mcp: kpMcpOf({ plugins: [], projects: { 'tools/acme-a': { ...mj, trusted } } }, 'tools/acme-a') });
+  const no = draw(false), yes = draw(true);
+  assert.ok(/<p class="kp-note" data-mcpg="trust">Not trusted: Claude Code hasn't been trusted in this folder/.test(no));
+  assert.ok(/<button[^>]*data-sw[^>]*disabled/.test(no) && no.includes('This folder is not trusted: Claude Code ignores'));
+  assert.ok(!no.includes('Approving lets'), 'it cannot approve here');
+  assert.ok(!yes.includes('Not trusted') && !/disabled/.test(yes) && yes.includes('Approving lets Claude start acme_repo'));
+  assert.ok(no.indexOf('data-mcpg="trust"') < no.indexOf('data-mcpg="note"'), 'the line comes before the switch note');
+});
+
+test('the server panel disables only the untrusted project\'s .mcp.json switch', () => {
+  const pend = { id: 'mcpjson:acme_repo', name: 'acme_repo', source: 'mcpjson' };
+  const r = trusted => ({ ...row('mcpjson:acme_repo', 'pending'), trusted });
+  const users = mcpUsers({ projects: { 'tools/acme-a': r(true), 'tools/acme-b': r(false), 'tools/acme-c': row('mcpjson:acme_repo', 'on') } }, pend.id);
+  assert.deepEqual(users.rows.map(x => x.trusted), [true, false, true]);
+  const html = kpServerHtml({ esc, pal }, pend, users, new Map());
+  assert.equal(html.match(/<button[^>]*disabled/g).length, 1);
+  const b = html.slice(html.indexOf('data-project="tools/acme-b"'), html.indexOf('data-project="tools/acme-c"'));
+  assert.ok(b.includes('disabled') && b.includes('This folder is not trusted') && !b.includes('Approving lets'));
+  assert.ok(html.slice(html.indexOf('data-project="tools/acme-a"'), html.indexOf('data-project="tools/acme-b"')).includes('Approving lets'));
+});

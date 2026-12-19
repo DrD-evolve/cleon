@@ -129,33 +129,36 @@ export function panelIndex(lay, tree) {
 }
 
 // Pure: one project's MCP servers and plugins from the /api/mcp answer, in the shape the side panel draws from:
-// { servers, plugins, brings, recorded } with brings by plugin id (recorded: ~/.claude.json has an entry for the project). Undefined while that answer isn't in (null); null when the read
+// { servers, plugins, brings, recorded, trusted } with brings by plugin id (recorded: ~/.claude.json has an entry for the project; trusted: Claude Code trusts the folder, true when the answer doesn't say). Undefined while that answer isn't in (null); null when the read
 // failed for good ({ failed: true }).
 export function kpMcpOf(all, key) {
   if (!all) return undefined;
   if (all.failed) return null;
   const mine = all.projects?.[key];
-  return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], recorded: mine?.recorded === true, brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])) };
+  return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], recorded: mine?.recorded === true, trusted: mine?.trusted !== false, brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])) };
 }
 // Pure: who gets one MCP server (id '<source>:<name>') in the /api/mcp answer: a row per project that lists it, by key, with
 // how many and how many have it on. Nothing for a missing or failed answer.
 export function mcpUsers(all, id) {
   const rows = Object.entries(all?.projects ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([key, p]) => {
     const s = (p.servers ?? []).find(x => x.id === id);
-    return s ? [{ key, name: s.name, source: s.source, state: s.state, recorded: p.recorded === true }] : [];
+    return s ? [{ key, name: s.name, source: s.source, state: s.state, recorded: p.recorded === true, trusted: p.trusted !== false }] : [];
   });
   return { rows, n: rows.length, on: rows.filter(r => r.state === 'on').length };
 }
 export const mcpCountsText = ({ n, on }) => `used by ${n} project${n === 1 ? '' : 's'} · on in ${on}`;
 // Why a server's switch can't be used, or '': a row kept in ~/.claude.json is switched in this project's entry there, which Claude makes
 // the first time it runs in the folder (lib/mcp-switch.mjs never creates one).
-export const mcpWhyNot = (source, recorded) => (source !== 'mcpjson' && !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');
+// A repo's .mcp.json server in a folder Claude Code doesn't trust can't be approved from the project's own settings (it ignores them there).
+export const MCP_NOT_TRUSTED = "This folder is not trusted: Claude Code ignores this project's .mcp.json approvals here. Start Claude there once and accept the trust dialog.";
+export const mcpWhyNot = (source, recorded, trusted = true) => (source === 'mcpjson' ? (trusted === false ? MCP_NOT_TRUSTED : '')
+  : !recorded ? 'Claude has no record of this folder yet; start Claude there once' : '');
 // What approving a repo's .mcp.json server does, said before it is done: its name only (never its command, url or env).
 export const mcpApproveText = name => `Approving lets Claude start ${name} from this repo's .mcp.json when a session starts here.`;
 // Why a diamond round the hub won't switch its server, or '': it never approves a not-approved one (the map has no room for the
 // sentence above, so that is left to the panel row, which shows it).
-export const mcpSatWhyNot = (row, recorded) => (row.source === 'mcpjson' && row.state === 'pending'
-  ? `${mcpApproveText(row.name)} Approve it with its switch in the side panel.` : mcpWhyNot(row.source, recorded));
+export const mcpSatWhyNot = (row, recorded, trusted = true) => (mcpWhyNot(row.source, recorded, trusted) || (row.source === 'mcpjson' && row.state === 'pending'
+  ? `${mcpApproveText(row.name)} Approve it with its switch in the side panel.` : ''));
 // Pure: what a plugin brings in words ('3 skills · 5 agents · hooks', zeros left out), 'nothing found' for none or unknown.
 export function bringsText(b) {
   const parts = b ? [['skill', b.skills], ['agent', b.agents], ['command', b.commands]].filter(([, n]) => n > 0).map(([w, n]) => `${n} ${w}${n === 1 ? '' : 's'}`) : [];

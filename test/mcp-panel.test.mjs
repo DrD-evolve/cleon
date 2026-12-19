@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { kpMcpOf, bringsText, whereText, mcpApproveText, mcpSatWhyNot } from '../public/knowledge-panel.mjs';
+import { kpMcpOf, bringsText, whereText, mcpApproveText, mcpSatWhyNot, mcpWhyNot, MCP_NOT_TRUSTED } from '../public/knowledge-panel.mjs';
 
 // project-panel.mjs imports the page's absolute '/…' modules, so node can't load it: its markup is pinned by reading the source.
 const panel = await readFile(new URL('../public/project-panel.mjs', import.meta.url), 'utf8');
@@ -13,7 +13,7 @@ const all = { servers: [], plugins: [{ id: 'acme-p@mkt', name: 'acme-p', brings:
 test('kpMcpOf is undefined until the answer is in, empty for a project it does not list', () => {
   assert.equal(kpMcpOf(null, 'tools/acme-app'), undefined);
   assert.equal(kpMcpOf({ failed: true }, 'tools/acme-app'), null, 'a failed read is not still loading');
-  assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], recorded: false, brings: { 'acme-p@mkt': all.plugins[0].brings } });
+  assert.deepEqual(kpMcpOf(all, 'tools/acme-none'), { servers: [], plugins: [], recorded: false, trusted: true, brings: { 'acme-p@mkt': all.plugins[0].brings } });
   assert.equal(kpMcpOf({ ...all, projects: { 'tools/acme-app': { servers: [], plugins: [], recorded: true } } }, 'tools/acme-app').recorded, true);
   assert.equal(kpMcpOf(all, 'tools/acme-app').servers[0].name, 'acme');
 });
@@ -91,6 +91,18 @@ test('a diamond round the hub never approves a repo .mcp.json server: it says wh
   assert.equal(mcpSatWhyNot({ name: 'acme_repo', source: 'mcpjson', state: 'off' }, true), '', 'one switched off here (already approved) goes back on');
   assert.match(mcpSatWhyNot({ name: 'acme', source: 'global', state: 'on' }, false), /no record of this folder/);
   assert.equal(mcpSatWhyNot({ name: 'acme', source: 'global', state: 'off' }, true), '');
-  assert.match(app, /function kmSwitchSat\(h\) \{[\s\S]*?const why = mcpSatWhyNot\(row, inv\.recorded\);\r?\n  if \(why\) \{ toast\(why/, 'the map asks the same helper before it switches');
+  assert.match(app, /function kmSwitchSat\(h\) \{[\s\S]*?const why = mcpSatWhyNot\(row, inv\.recorded, inv\.trusted !== false\);\r?\n  if \(why\) \{ toast\(why/, 'the map asks the same helper before it switches');
   assert.ok(panel.includes('mcpApproveText(esc(s.name))'), 'the panel row says the same sentence');
+});
+
+test('kpMcpOf carries trusted (absent counts as trusted), and the not-trusted reason comes before the approve sentence', () => {
+  const mk = trusted => ({ ...all, projects: { 'tools/acme-app': { servers: [], plugins: [], recorded: true, ...(trusted === undefined ? {} : { trusted }) } } });
+  assert.deepEqual([undefined, true, false].map(t => kpMcpOf(mk(t), 'tools/acme-app').trusted), [true, true, false]);
+  assert.match(MCP_NOT_TRUSTED, /^This folder is not trusted: Claude Code ignores this project's \.mcp\.json approvals here\./);
+  const pending = { name: 'acme_repo', source: 'mcpjson', state: 'pending' };
+  assert.equal(mcpSatWhyNot(pending, true, false), MCP_NOT_TRUSTED);
+  assert.equal(mcpSatWhyNot({ ...pending, state: 'on' }, true, false), MCP_NOT_TRUSTED);
+  assert.match(mcpSatWhyNot(pending, true, true), /^Approving lets Claude start acme_repo/);
+  assert.equal(mcpWhyNot('global', true, false), '', 'only a .mcp.json row depends on trust');
+  assert.match(mcpWhyNot('global', false, false), /no record of this folder/);
 });

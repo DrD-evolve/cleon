@@ -129,13 +129,13 @@ export function panelIndex(lay, tree) {
 }
 
 // Pure: one project's MCP servers and plugins from the /api/mcp answer, in the shape the side panel draws from:
-// { servers, plugins, brings, recorded, trusted } with brings by plugin id (recorded: ~/.claude.json has an entry for the project; trusted: Claude Code trusts the folder, true when the answer doesn't say). Undefined while that answer isn't in (null); null when the read
+// { servers, plugins, brings, recorded, trusted, tools } with brings by plugin id and tools by server id ({ at, tools: [{ name, desc? }] }, or null: no session has loaded it) (recorded: ~/.claude.json has an entry for the project; trusted: Claude Code trusts the folder, true when the answer doesn't say). Undefined while that answer isn't in (null); null when the read
 // failed for good ({ failed: true }).
 export function kpMcpOf(all, key) {
   if (!all) return undefined;
   if (all.failed) return null;
   const mine = all.projects?.[key];
-  return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], recorded: mine?.recorded === true, trusted: mine?.trusted !== false, brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])) };
+  return { servers: mine?.servers ?? [], plugins: mine?.plugins ?? [], recorded: mine?.recorded === true, trusted: mine?.trusted !== false, brings: Object.fromEntries((all.plugins ?? []).map(p => [p.id, p.brings])), tools: all.tools ?? {} };
 }
 // Pure: who gets one MCP server (id '<source>:<name>') in the /api/mcp answer: a row per project that lists it, by key, with
 // how many and how many have it on. Nothing for a missing or failed answer.
@@ -145,6 +145,55 @@ export function mcpUsers(all, id) {
     return s ? [{ key, name: s.name, source: s.source, state: s.state, policy: s.policy, approval: s.approval, recorded: p.recorded === true, trusted: p.trusted !== false }] : [];
   });
   return { rows, n: rows.length, on: rows.filter(r => r.state === 'on').length };
+}
+// Pure: a tool's name read as words, and judged by its first word (an MCP server gives no read-only flag we hold, so this is a guess from
+// the name: "Judged from the tool's name"). `execute <x>` goes by the second word: executeRead reads, executeWrite and executeDestructive change.
+const CHANGES = new Set(['create', 'add', 'update', 'edit', 'merge', 'delete', 'grant', 'move', 'transition', 'execute', 'write', 'ingest', 'save', 'reload']);
+const READS = new Set(['get', 'list', 'search', 'find', 'describe', 'read', 'fetch', 'can', 'show', 'lookup', 'export', 'discover']);
+const wordsOf = s => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^a-zA-Z0-9]+/).filter(Boolean).map(w => w.toLowerCase());
+const subseq = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };
+// "addOrEditJiraIssueComment" -> "add or edit jira issue comment". A first word that is the server's own name (or a short form of one of its
+// words: jira_, sf_, teams_) is dropped, when more words follow and it is no verb.
+export function tidyTool(tool, server) {
+  const w = wordsOf(tool), sw = wordsOf(server);
+  if (w.length > 1 && !CHANGES.has(w[0]) && !READS.has(w[0]) && sw.some(x => x === w[0] || (w[0].length <= 5 && x[0] === w[0][0] && subseq(w[0], x)))) w.shift();
+  return w.join(' ');
+}
+export function toolKind(tidy) {
+  const [a, b] = tidy.split(' '), kind = x => (CHANGES.has(x) ? 'change' : READS.has(x) ? 'read' : null);
+  return a === 'execute' ? (b && kind(b) === 'read' ? 'read' : 'change') : kind(a) ?? 'other';
+}
+// Pure: { changes, reads, other } of one /api/mcp `tools` entry, each [{ name, tidy, desc? }] sorted by the tidy name.
+export function toolGroups(info, server) {
+  const out = { changes: [], reads: [], other: [] }, by = { change: 'changes', read: 'reads', other: 'other' };
+  for (const t of info?.tools ?? []) { const tidy = tidyTool(t.name, server); out[by[toolKind(tidy)]].push({ ...t, tidy }); }
+  for (const l of Object.values(out)) l.sort((a, b) => (a.tidy < b.tidy ? -1 : a.tidy > b.tidy ? 1 : 0));
+  return out;
+}
+// { n, changes } for the row's count, or null when no session has loaded the server.
+export const toolCounts = (info, server) => (info ? { n: info.tools.length, changes: toolGroups(info, server).changes.length } : null);
+export const MCP_NOT_SEEN = 'Tools not seen yet: no session has loaded this server.';
+export const MCP_JUDGED = "Judged from the tool's name";
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// Pure: a server's tools as the card and the project page's inline list show them: Changes things (marked, judged from the name), Reads,
+// Other, each name tidied with its description (set escaped; the transcript's text is untrusted), then when a session last saw them.
+export function mcpToolsHtml(esc, info, server) {
+  if (!info) return `<p class="mcp-seen">${MCP_NOT_SEEN}</p>`;
+  const g = toolGroups(info, server), sec = (cls, label, list, title = '') => (list.length
+    ? `<section class="mcp-g ${cls}"><h5${title ? ` title="${esc(title)}"` : ''}>${cls === 'chg' ? '<i aria-hidden="true">\u25cf</i> ' : ''}${label} <span>${list.length}</span></h5><ul>${list.map(t => `<li title="${esc(t.name)}"><b>${esc(t.tidy)}</b>${t.desc ? `<span>${esc(t.desc)}</span>` : ''}</li>`).join('')}</ul></section>` : '');
+  const seen = info.at ? ` on ${new Date(info.at).toISOString().slice(0, 10)}` : '';
+  return sec('chg', 'Changes things', g.changes, MCP_JUDGED) + sec('rd', 'Reads', g.reads) + sec('oth', 'Other', g.other) + `<p class="mcp-seen">Seen in a session${seen}</p>`;
+}
+// The hover card's inner html: the server's name and counts, then the list.
+export function mcpCardHtml(esc, name, info, server = name) {
+  const c = toolCounts(info, server);
+  return `<div class="mcp-card-h"><b>${esc(name)}</b>${c ? `<span>${plural(c.n, 'tool')} \u00b7 ${c.changes} change things</span>` : ''}</div><div class="mcp-card-b">${mcpToolsHtml(esc, info, server)}</div>`;
+}
+// Pure: where the card goes: under the anchor's rect, or left of it when its right edge would pass the window's; kept inside the window.
+export function cardPlace(a, card, win, gap = 4) {
+  const flip = a.left + card.w > win.w, left = flip ? Math.max(gap, a.left - card.w - gap) : a.left;
+  const top = a.bottom + gap + card.h > win.h ? Math.max(gap, win.h - card.h - gap) : a.bottom + gap;
+  return { left, top, flip };
 }
 export const mcpCountsText = ({ n, on }) => `used by ${n} project${n === 1 ? '' : 's'} · on in ${on}`;
 // Why a server's switch can't be used, or '': a row kept in ~/.claude.json is switched in this project's entry there, which Claude makes

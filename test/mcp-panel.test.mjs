@@ -186,7 +186,7 @@ test('the card lists Changes, Reads, then Other, escaped, with when it was seen'
   assert.ok(html.includes('ac&lt;me&gt;') && html.includes('3 tools \u00b7 1 change things'));
   assert.ok(html.indexOf('Changes things') < html.indexOf('Reads') && html.indexOf('Reads') < html.indexOf('Other'));
   assert.ok(html.includes("title=\"Judged from the tool's name\""));
-  assert.ok(!html.includes('<img') && !html.includes('<b>') && html.includes('&lt;img src=x onerror=1&gt;'));
+  assert.ok(!html.includes('<img') && html.includes('&lt;img src=x onerror=1&gt;'));
   assert.ok(html.includes('Seen in a session on 2026-12-03'));
 });
 

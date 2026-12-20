@@ -170,6 +170,17 @@ test('toolKind judges by the first word, and execute by its second', () => {
   assert.equal(k('merge_pull_request'), 'change');
 });
 
+test('toolKind: a change word anywhere in the name makes it a change', () => {
+  const k = n => toolKind(tidyTool(n, 'acme'));
+  assert.equal(k('get_or_create_x'), 'change');
+  assert.equal(k('search_and_replace'), 'change');
+  for (const v of ['remove', 'send', 'post', 'publish', 'upload', 'set', 'replace']) assert.equal(k(`${v}_x`), 'change', v);
+  assert.equal(k('run_query'), 'other');
+  assert.equal(k('executeRead'), 'read');
+  assert.equal(k('executeWrite'), 'change');
+  assert.equal(k('get_x'), 'read');
+});
+
 test('toolGroups sorts into changes, reads and other, and toolCounts counts them', () => {
   const info = T('run_query', 'get_b', 'delete_x', 'get_a', { name: 'update_y', desc: 'Updates y' });
   const g = toolGroups(info, 'acme');

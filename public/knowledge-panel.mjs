@@ -146,9 +146,11 @@ export function mcpUsers(all, id) {
   });
   return { rows, n: rows.length, on: rows.filter(r => r.state === 'on').length };
 }
-// Pure: a tool's name read as words, and judged by its first word (an MCP server gives no read-only flag we hold, so this is a guess from
-// the name: "Judged from the tool's name"). `execute <x>` goes by the second word: executeRead reads, executeWrite and executeDestructive change.
-const CHANGES = new Set(['create', 'add', 'update', 'edit', 'merge', 'delete', 'grant', 'move', 'transition', 'execute', 'write', 'ingest', 'save', 'reload']);
+// Pure: a tool's name read as words, and judged from them (an MCP server gives no read-only flag we hold, so this is a guess from the
+// name: "Judged from the tool's name"). A first word `execute` goes by the second: executeRead reads, any other execute changes. Otherwise
+// a change word anywhere in the name makes it a change (get_or_create_issue, search_and_replace), else a read word first makes it a read.
+const CHANGES = new Set(['create', 'add', 'update', 'edit', 'merge', 'delete', 'grant', 'move', 'transition', 'execute', 'write', 'ingest', 'save', 'reload',
+  'remove', 'send', 'post', 'publish', 'upload', 'set', 'replace']);
 const READS = new Set(['get', 'list', 'search', 'find', 'describe', 'read', 'fetch', 'can', 'show', 'lookup', 'export', 'discover']);
 const wordsOf = s => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^a-zA-Z0-9]+/).filter(Boolean).map(w => w.toLowerCase());
 const subseq = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; };
@@ -160,8 +162,9 @@ export function tidyTool(tool, server) {
   return w.join(' ');
 }
 export function toolKind(tidy) {
-  const [a, b] = tidy.split(' '), kind = x => (CHANGES.has(x) ? 'change' : READS.has(x) ? 'read' : null);
-  return a === 'execute' ? (b && kind(b) === 'read' ? 'read' : 'change') : kind(a) ?? 'other';
+  const w = tidy.split(' ');
+  if (w[0] === 'execute') return READS.has(w[1]) ? 'read' : 'change';
+  return w.some(x => CHANGES.has(x)) ? 'change' : READS.has(w[0]) ? 'read' : 'other';
 }
 // Pure: { changes, reads, other } of one /api/mcp `tools` entry, each [{ name, tidy, desc? }] sorted by the tidy name.
 export function toolGroups(info, server) {

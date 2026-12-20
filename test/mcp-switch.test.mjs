@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { readFile, stat, rename, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
-import { switchMcp, withRemembered, applyRemembered } from '../lib/mcp-switch.mjs';
+import { switchMcp } from '../lib/mcp-switch.mjs';
+import * as sw from '../lib/mcp-switch.mjs';
 import { readSources, projectInventory } from '../lib/mcp-inventory.mjs';
 
 // Every test works in a home and project of its own under the temp folder: nothing here reads or writes this machine's ~/.claude.json.
@@ -16,12 +17,12 @@ const put = (p, text) => { mkdirSync(join(p, '..'), { recursive: true }); writeF
 const rd = f => readFileSync(f, 'utf8');
 
 // A home (with a ~/.claude.json laid out the way Claude writes it, 2-space indent) and a project in it.
-function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings, plugin, market, managed } = {}) {
+function setup({ entry = true, claudeJson, mcpjson, local, shared, userSettings, plugin, market, managed, top: topKeys = '' } = {}) {
   const dir = join(top, `t${++seq}`), home = join(dir, 'home'), path = join(dir, 'acme-app'), fwd = path.replace(/\\/g, '/');
   const cjFile = join(home, '.claude.json'), localFile = join(path, '.claude', 'settings.local.json');
   mkdirSync(path, { recursive: true });
   const body = entry ? `  "projects": {\n    ${JSON.stringify(fwd)}: {\n      "mcpServers": {\n        "acme_local": { "command": "acme-cmd", "env": { "ACME_TOKEN": "${TOKEN}" } }\n      },\n      "hasTrustDialogAccepted": true,\n      "allowedTools": []${claudeJson?.entry ?? ''}\n    }\n  }` : '  "projects": {}';
-  put(cjFile, claudeJson?.text ?? `{\n  "numStartups": 12,\n  "ratio": 1.0,\n  "big": 1e3,\n  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n${body}\n}\n`);
+  put(cjFile, claudeJson?.text ?? `{\n  "numStartups": 12,\n  "ratio": 1.0,\n  "big": 1e3,\n${topKeys}  "mcpServers": {\n    "acme_global": { "command": "acme-cmd" }\n  },\n${body}\n}\n`);
   if (mcpjson !== false) put(join(path, '.mcp.json'), { mcpServers: { acme_repo: { command: 'acme-cmd' }, acme_unasked: { command: 'acme-cmd' } } });
   if (local !== undefined) put(localFile, local);
   if (shared) put(join(path, '.claude', 'settings.json'), shared);
@@ -103,26 +104,21 @@ test('a switch that would not take effect is refused, naming the file that wins,
 });
 
 test('a claude.ai connector: off, on (its row stays), off again, to the same bytes as before', async () => {
-  const t = setup({ claudeJson: { entry: ',\n      "disabledMcpServers": [\n        "claude.ai Acme Docs"\n      ]' } });
+  const t = setup({ top: '  "claudeAiMcpEverConnected": ["claude.ai Acme Docs"],\n', claudeJson: { entry: ',\n      "disabledMcpServers": [\n        "claude.ai Acme Docs"\n      ]' } });
   const before = t.cj();
   const id = 'cloud:claude.ai Acme Docs';
   assert.equal(row({ project: await t.inv() }, id), 'off');
   const on = await t.sw({ kind: 'server', id, on: true });
-  assert.equal(row(on, id), 'on', 'the row is remembered, so the way back stays');
-  assert.equal((await t.inv()).servers.some(s => s.id === id), false, 'it is not on disk any more');
+  assert.equal(row(on, id), 'on', 'the row stays, so the way back stays');
+  assert.equal((await t.inv()).servers.find(s => s.id === id)?.state, 'on', 'a fresh read lists it, on');
   assert.equal(JSON.parse(t.cj()).projects[t.path.replace(/\\/g, '/')].disabledMcpServers, undefined);
   assert.equal(row(await t.sw({ kind: 'server', id, on: false }), id), 'off');
   assert.equal(t.cj(), before);
 });
 
-test('remembered connectors come back into an inventory without them, and into the orbit list', () => {
-  const inv = { servers: [{ id: 'cloud:claude.ai Acme Docs', name: 'claude.ai Acme Docs', source: 'cloud', state: 'off' }], plugins: [], recorded: true };
-  withRemembered(inv, '/h', 'tools/acme-x');
-  const bare = { servers: [{ id: 'global:acme_global', name: 'acme_global', source: 'global', state: 'on' }], plugins: [], recorded: true };
-  assert.deepEqual(withRemembered(bare, '/h', 'tools/acme-x').servers.map(s => `${s.id}=${s.state}`), ['global:acme_global=on', 'cloud:claude.ai Acme Docs=on']);
-  assert.equal(withRemembered(bare, '/h', 'tools/acme-y'), bare, 'per project');
-  const all = applyRemembered({ servers: [{ id: 'global:acme_global', name: 'acme_global', source: 'global' }], plugins: [], projects: { 'tools/acme-x': bare } }, '/h');
-  assert.deepEqual(all.servers.map(s => s.id), ['global:acme_global', 'cloud:claude.ai Acme Docs']);
+test('the in-memory claude.ai connector memory is gone', () => {
+  assert.equal(sw.withRemembered, undefined);
+  assert.equal(sw.applyRemembered, undefined);
 });
 
 test('a plugin: off creates .claude/settings.local.json, back on removes the entry, a set global value is overridden', async () => {
@@ -436,12 +432,12 @@ test('a server the policy hides is refused with 409, not found as 404, and nothi
   assert.equal((await t.sw({ kind: 'server', id: 'local:acme_local', on: false })).ok, true, 'a server the policy leaves alone still switches');
 });
 
-test('a remembered claude.ai connector that policy now hides does not come back, and its switch is refused as blocked', async () => {
-  const t = setup({ claudeJson: { entry: ',\n      "disabledMcpServers": [\n        "claude.ai Acme Docs"\n      ]' }, managed: { 'managed-settings.json': {} } });
+test('a claude.ai connector the policy now hides is not listed, and its switch is refused as blocked', async () => {
+  const t = setup({ top: '  "claudeAiMcpEverConnected": ["claude.ai Acme Docs"],\n', claudeJson: { entry: ',\n      "disabledMcpServers": [\n        "claude.ai Acme Docs"\n      ]' }, managed: { 'managed-settings.json': {} } });
   const id = 'cloud:claude.ai Acme Docs';
-  assert.equal((await t.sw({ kind: 'server', id, on: true })).ok, true); // off the list: from now on only remembered
+  assert.equal((await t.sw({ kind: 'server', id, on: true })).ok, true);
   put(join(t.home, '..', 'managed', 'managed-settings.json'), { deniedMcpServers: [{ serverName: 'claude.ai Acme Docs' }] });
-  assert.ok(!withRemembered(await t.inv(), t.home, t.project.key).servers.some(s => s.id === id), 'not put back on the page');
+  assert.ok(!(await t.inv()).servers.some(s => s.id === id), 'not listed');
   const before = t.cj();
   const r = await t.sw({ kind: 'server', id, on: false });
   assert.deepEqual([r.ok, r.status], [false, 409]);

@@ -157,7 +157,7 @@ test('tidyTool splits snake_case and camelCase and drops the server\'s own prefi
   assert.equal(tidyTool('acme', 'acme'), 'acme', 'the only word stays');
 });
 
-test('toolKind judges by the first word, and execute by its second', () => {
+test('toolKind: execute goes by its second word, else a change word anywhere, else a read word first', () => {
   const k = n => toolKind(tidyTool(n, 'acme'));
   assert.equal(k('addOrEditJiraIssueComment'), 'change');
   assert.equal(k('create_thing'), 'change');

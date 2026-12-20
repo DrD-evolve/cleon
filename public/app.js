@@ -3023,7 +3023,7 @@ function kmDrawTags(sub, avoid) {
 // project forward, a line from its hub to each of its servers there (solid green on, dashed red off, dashed amber not
 // approved) and the same servers as diamonds round its hub. Nothing is drawn for a hub that isn't forward. A hover names a
 // diamond; a click on one round the hub (`sat`) switches that server for the project, one on the orbit chooses that server (kp.server): lines to the hubs that list it.
-const KM_MCP_SRC = { global: 'accent', local: 'working', mcpjson: 'working', plugin: 'cat3', cloud: 'cat2' }, KM_MCP_STATE = { on: 'ok', off: 'danger', pending: 'working' };
+const KM_MCP_SRC = { managed: 'cat4', global: 'accent', local: 'working', mcpjson: 'working', plugin: 'cat3', cloud: 'cat2' }, KM_MCP_STATE = { on: 'ok', off: 'danger', pending: 'working' };
 function kmDiamond(x, y, s, color, alpha, hollow) {
   if (!hollow) { kmMark('diamond', x, y, s, color, alpha); return; }
   const ctx = km.ctx;

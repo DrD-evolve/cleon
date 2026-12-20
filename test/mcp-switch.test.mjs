@@ -5,6 +5,7 @@ import { readFile, stat, rename, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import { switchMcp } from '../lib/mcp-switch.mjs';
+import { MCP_NOT_TRUSTED } from '../public/knowledge-panel.mjs';
 import * as sw from '../lib/mcp-switch.mjs';
 import { readSources, projectInventory } from '../lib/mcp-inventory.mjs';
 
@@ -196,6 +197,7 @@ test('an untrusted folder (an entry without the trust flag): a .mcp.json switch 
   for (const on of [false, true]) {
     const r = await t.sw({ kind: 'server', id: 'mcpjson:acme_repo', on });
     assert.deepEqual([r.ok, r.status], [false, 409]);
+    assert.equal(r.reason, MCP_NOT_TRUSTED);
     assert.match(r.reason, /This folder is not trusted: Claude Code ignores this project's \.mcp\.json approvals here\. Accept the trust dialog when Claude starts here/);
     assert.equal(existsSync(t.localFile), false, 'settings.local.json not created');
   }
